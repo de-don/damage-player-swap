@@ -1,15 +1,24 @@
-# Automatically build the project and run any configured tests for every push
-# and submitted pull request. This can help catch issues that only occur on
-# certain platforms or Java versions, and provides a first line of defence
-# against bad commits.
+# Build the mod and run the unit tests and gametests on every supported Minecraft version, for every
+# push to a branch and every pull request. release.yml calls this workflow too and publishes the jars
+# only if every version passed.
 
 name: build
-on: [pull_request, push]
+on:
+  pull_request:
+  push:
+    branches: ['**'] # tags are built by release.yml (through workflow_call), not twice
+  workflow_call:
+    inputs:
+      mod_version:
+        description: 'Mod version for the jars (default: mod_version of gradle.properties)'
+        type: string
+        default: ''
 
 jobs:
   build:
-    # One jar is released for every Minecraft version listed here. A version is declared in
-    # fabric.mod.json only if this matrix builds the mod and passes all tests and gametests on it.
+    # One jar per version listed here, built against it, tested on it and accepting only it
+    # (fabric.mod.json gets the version from -Pminecraft_version). Adding a version here is all it takes
+    # to support it.
     name: build (Minecraft ${{ matrix.minecraft }})
     runs-on: ubuntu-24.04
     strategy:
@@ -37,10 +46,19 @@ jobs:
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
-        run: ./gradlew build -Pminecraft_version=${{ matrix.minecraft }} -Pfabric_api_version=${{ matrix.fabric_api }}
+        env:
+          MOD_VERSION: ${{ inputs.mod_version }}
+        run: >-
+          ./gradlew build
+          -Pminecraft_version=${{ matrix.minecraft }}
+          -Pfabric_api_version=${{ matrix.fabric_api }}
+          ${MOD_VERSION:+-Pmod_version=$MOD_VERSION}
       - name: capture build artifacts
-        if: matrix.minecraft == '26.1.2'
         uses: actions/upload-artifact@v7
         with:
-          name: Artifacts
-          path: build/libs/
+          name: jar-${{ matrix.minecraft }}
+          # The mod jar only, not the sources jar.
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error

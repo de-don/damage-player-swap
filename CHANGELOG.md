@@ -23,8 +23,12 @@
   clearer `/dps status` player count.
 - Config file `config/damageplayerswap.json` with `configVersion`, normalized on load; a broken file
   keeps the defaults and is reported loudly in the log.
-- Supported Minecraft versions: 26.1, 26.1.1, 26.1.2, 26.2 and 26.3 (`fabric.mod.json` depends on
-  `~26.1`, `~26.2` or `~26.3`); CI builds the mod and runs the unit tests and gametests on each of them.
-- Gametest: a real hit on the player during a mob swap does not cause another swap.
-- The release workflow names the release "Damage Player Swap" (was the sister mod's name).
-- README: requirements, installation (server only, vanilla clients need nothing), build matrix.
+- Supported Minecraft versions: 26.1, 26.1.1, 26.1.2, 26.2 and 26.3, one jar per version
+  (`damageplayerswap-<version>+<Minecraft>.jar`), built against it, tested on it (unit tests and
+  gametests) and accepting only that exact Minecraft version and at least the Fabric API it was tested
+  with.
+- Release workflow: runs the whole build matrix first and publishes the release, with all jars, only if
+  every version passed; names the release "Damage Player Swap" (was the sister mod's name).
+- Gametests: a real hit on the player during a mob swap does not cause another swap; a player who
+  leaves loses their cooldown and pending hit.
+- README: requirements, installation (server only, vanilla clients need nothing), building.

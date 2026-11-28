@@ -467,10 +467,28 @@ public class SwapGameTest {
 		// The swapped player itself is hit for real while the mob swap runs: that must not swap it back.
 		s.service.setSwapObserver(swap -> hurt[0] = swap.player().hurtServer(s.level(), s.generic(), 1.0F));
 		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no mob swap");
-		helper.assertTrue(hurt[0], "the hit during the mob swap did not land");
+		helper.assertTrue(hurt[0] && a.getHealth() < a.getMaxHealth(), "the hit during the mob swap did not land");
 		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "the hit during the mob swap caused a swap");
 		assertAt(helper, a, posCow, "a");
 		assertAt(helper, cow, posA, "the cow");
+		s.finish();
+	}
+
+	@GameTest
+	public void leavingPlayerIsForgotten(GameTestHelper helper) {
+		// What DISCONNECT does (DamagePlayerSwap registers it to call forget): no cooldown and no pending
+		// hit of the player who left survive.
+		Setup s = new Setup(helper);
+		s.config(with(1000, false, true, SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		helper.assertTrue(s.service.hasCooldownEntry(a.getUUID()), "a is not on cooldown");
+		s.service.onDamaged(b, s.generic(), 1.0F, 1.0F, false); // b's hit, not handled yet
+		s.service.forget(a.getUUID());
+		s.service.forget(b.getUUID());
+		helper.assertTrue(!s.service.hasCooldownEntry(a.getUUID()), "a's cooldown survived leaving");
+		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "b's pending hit survived leaving");
 		s.finish();
 	}
 

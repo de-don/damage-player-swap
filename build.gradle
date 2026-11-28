@@ -3,7 +3,9 @@ plugins {
 	id 'maven-publish'
 }
 
-version = project.mod_version
+// One jar per Minecraft version, named after it (damageplayerswap-0.1.0+26.2.jar): each jar is built
+// against and tested on exactly that version, and its fabric.mod.json accepts only that version.
+version = "${project.mod_version}+${project.minecraft_version}"
 group = project.maven_group
 
 // Server-side mod: no client source set. Vanilla clients can join a server that has it.
@@ -51,10 +53,14 @@ test {
 }
 
 processResources {
-	def version = project.version
-	inputs.property "version", version
+	def props = [
+		"version"           : project.version,
+		"minecraft_version" : project.minecraft_version,
+		"fabric_api_version": project.fabric_api_version,
+	]
+	inputs.properties props
 	filesMatching("fabric.mod.json") {
-		expand "version": version
+		expand props
 	}
 }
 

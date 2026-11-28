@@ -355,7 +355,7 @@ swap: `hitDuringAMobSwapIsIgnored` hits the player for real (through `AFTER_DAMA
 runs and checks that no second swap follows. Nothing was rewritten: the existing tests already use the
 real event path where it matters.
 
-### Version range: `["~26.1", "~26.2", "~26.3"]`
+### Version range: `["~26.1", "~26.2", "~26.3"]` (replaced, see "One jar per Minecraft version" below)
 An array in `depends` means "any of these". `~26.1` is `>=26.1 <26.2`, so it takes 26.1, 26.1.1 and
 26.1.2. The range is exactly what the CI matrix tests; a later version (26.4) has to be added to the
 matrix first. Alternative: `>=26.1` (would claim versions nobody tested).
@@ -369,7 +369,7 @@ code: the two version differences (`hurtMarked`/`syncVelocity`, `EntityTypes`) w
 Fabric API 0.155.3+26.1.2 loads on 26.1 and 26.1.1 too, so the three 26.1.x builds share it (as the
 design says).
 
-### `fabric-api` dependency kept at `>=0.154.0+26.1.2`
+### `fabric-api` dependency kept at `>=0.154.0+26.1.2` (replaced, see below)
 Every Fabric API of 26.2 and 26.3 is newer, so the one lower bound fits all versions; the Minecraft
 range already keeps a wrong Minecraft out.
 
@@ -381,3 +381,54 @@ the *source* builds and passes on every version; it does not run the 26.1.2-buil
 The known differences are bridged by name at runtime, so the one jar should work, but that was not
 tested. Alternative for a later release: one jar per version from the matrix (what the comment in
 `build.yml` suggests).
+
+## Step 3 review fixes
+
+### One jar per Minecraft version (MAJOR 1, minor 3, minor 4)
+The released jar was built against 26.1.2 but claimed 26.1-26.3, and only the *source* was tested on
+26.2/26.3; a changed return type or descriptor would compile everywhere and still fail the old jar with
+`NoSuchMethodError`. Now every matrix entry builds its own jar (`damageplayerswap-<mod>+<minecraft>.jar`,
+`version = mod_version + "+" + minecraft_version` in `build.gradle`), and `processResources` writes the
+exact versions into `fabric.mod.json`: `"minecraft": "<minecraft_version>"` (exact match, no `~`) and
+`"fabric-api": ">=<fabric_api_version>"`. So each jar is the bytecode that was tested, on the only
+Minecraft version it accepts, with a Fabric API floor that is the tested one. This also settles minor 3
+(`~26.1` took the untested 26.1.3) and minor 4 (`>=0.154.0` was never tested; now the floor is
+0.155.3+26.1.2 / 0.161.0+26.2 / 0.167.0+26.3, and the loader's own error names the version needed).
+Alternatives: run the gametests of the matrix against the 26.1.2 jar (would need a second Loom
+run configuration with a foreign jar on the classpath, fragile); keep one jar and say "untested" (the
+review's point). Cost: users pick the jar for their version; a new patch version needs a matrix entry.
+
+### Release only after the whole matrix passed (MAJOR 2)
+`build.yml` is now also a reusable workflow (`workflow_call`, input `mod_version`) and uploads the jar of
+every version (`jar-<minecraft>`). `release.yml` calls it and its `release` job `needs` it, downloads all
+jars and creates the release with them: a tag whose matrix is red on any version publishes nothing. Tag
+pushes no longer trigger `build.yml` directly (`push.branches: ['**']`), so a tag is built once. The
+misleading comment in `build.yml` was rewritten.
+
+### Gametests (minor 5, minor 6)
+- `hitDuringAMobSwapIsIgnored` now also checks that the hit during the swap really took health. The
+  cooldown check of the player-swap twin is not copied: here the hit player is the one who caused the
+  swap, so it is on cooldown anyway and the check would prove nothing; "no second swap" is checked by
+  the empty `processPending`.
+- New `leavingPlayerIsForgotten`: after `forget` (what `DISCONNECT` calls) the player's cooldown and a
+  not yet handled hit are gone. The `DISCONNECT` wiring itself needs a real connection and is not
+  tested. A player who left is not a partner because partners come from the server's player list; in
+  the gametests that list is the test's own, so there is nothing to test there.
+- Not done: a gametest for spectators (mock players are always CREATIVE, see step 1; covered by
+  `PartnerPickerTest`) and a teleport that by itself hurts someone (no vanilla teleport does; the
+  `swapObserver` seam test covers the guard), as the review itself accepts.
+
+### README (minor 7)
+The version table was dropped in favour of a pointer to the matrix in `build.yml`, so they can't drift
+apart; "each one is built and tested in CI" now describes what the workflows do (one jar per version,
+release only when all pass). Whether the first GitHub run is green cannot be checked from here (no
+pushes); the local run of the same matrix is recorded below.
+
+### Matrix run locally after the fix
+`./gradlew clean build --no-daemon -Pminecraft_version=X -Pfabric_api_version=Y` for all five pairs of
+`build.yml`. Each produced `damageplayerswap-0.1.0+X.jar` whose `fabric.mod.json` says
+`"minecraft": "X"` and `"fabric-api": ">=Y"`, and passed the unit tests and all 37 required gametests on
+a test server that loaded Minecraft X with Fabric API Y. The loader resolves `depends` in the test run
+too, so the exact-version predicate is proven to accept its own version (26.1 included). Not proven:
+that a jar is refused on another version (loader behaviour, not tested here), and the GitHub workflows
+themselves (`workflow_call`, artifacts, release job) — they can only run on GitHub, after a push.

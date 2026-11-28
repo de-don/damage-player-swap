@@ -7,14 +7,19 @@ same tick, dimension included. Alone (or in single player) you swap with a rando
 
 ## Requirements
 
-- Minecraft 26.1, 26.1.1, 26.1.2, 26.2 or 26.3 (each one is built and tested in CI)
+- Minecraft 26.1, 26.1.1, 26.1.2, 26.2 or 26.3. There is one jar per version
+  (`damageplayerswap-<mod version>+<Minecraft version>.jar`), built against that version and tested on
+  it; it refuses to load on any other version.
 - Fabric Loader 0.19.3 or newer
-- Fabric API (for 26.1.x: 0.154.0+26.1.2 or newer; for 26.2 / 26.3: the Fabric API of that version)
+- Fabric API, at least the version the jar was tested with: 0.155.3+26.1.2 for all three 26.1.x jars
+  (that Fabric API also runs on 26.1 and 26.1.1), 0.161.0+26.2 for 26.2, 0.167.0+26.3 for 26.3. Older
+  Fabric API builds are refused by the loader with a message naming the version needed.
 - Java 25
 
 ## Installation
 
-Put the jar and Fabric API into the `mods` folder of the **server**. Players don't need the mod: it
+Pick the jar for your exact Minecraft version and put it and Fabric API into the `mods` folder of the
+**server**. Players don't need the mod: it
 runs only on the server, and vanilla clients (without Fabric) can join and get swapped like everyone
 else. In single player, put it into your own `mods` folder (the integrated server runs it).
 
@@ -80,14 +85,11 @@ the wither effect (`wither`) and drying out.
 mob choice, cooldown, safe spots) and the gametests (a real dedicated test server with mock players:
 swaps, deaths, cooldown, ignored damage, mob fallback, `never_swap`, no recursion, commands).
 
-Another Minecraft version: `./gradlew build -Pminecraft_version=26.3 -Pfabric_api_version=0.167.0+26.3`.
-CI (`.github/workflows/build.yml`) does this for every supported version:
-
-| Minecraft | Fabric API |
-|---|---|
-| 26.1, 26.1.1, 26.1.2 | 0.155.3+26.1.2 |
-| 26.2 | 0.161.0+26.2 |
-| 26.3 | 0.167.0+26.3 |
+This builds `build/libs/damageplayerswap-<mod version>+26.1.2.jar` for the default version of
+`gradle.properties`. Another Minecraft version: `./gradlew build -Pminecraft_version=<version>
+-Pfabric_api_version=<Fabric API>`, with the pairs listed in the matrix of
+`.github/workflows/build.yml`. CI builds and tests every version of that matrix; a tag `v<version>`
+publishes a release with one jar per version, only if all of them passed.
 
 ## License
 
