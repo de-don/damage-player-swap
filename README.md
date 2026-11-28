@@ -37,6 +37,10 @@ else. In single player, put it into your own `mods` folder (the integrated serve
   were falling and the other one stood on the ground, the fall you had gathered hurts right there.
 - Every kind of damage swaps (fire, cactus, drowning, suffocation, ...) except falling out of the world
   into the void (see `ignoredDamageTypes`).
+- Nobody is swapped into the void: a player whose feet are below the bottom of the world (below the
+  lowest block height of their dimension) is never swapped, whatever hit them (an arrow, fire, ...),
+  neither with a player nor with a mob. Swapping onto a spot above the void (a bridge, a flying player)
+  is allowed; with `safeMobSpotCheck` on, a mob above the void is skipped.
 - A player can cause at most one swap per `cooldownTicks`, and takes part in at most one swap per tick.
 - **Mob fallback** (works in single player): if there is no other player to swap with, you swap with a
   random living mob within `mobSearchRadius` blocks in your dimension: the mob goes to your spot, you to
@@ -82,15 +86,18 @@ and fall back to their defaults; a file that is not valid JSON is left untouched
 | `logging` | `true` | log every swap |
 
 The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds only the void
-(`minecraft:out_of_world`): a player falling out of the world is not swapped (that would drop the partner
-into the void). `/kill` needs no entry: it kills, and a hit that kills never swaps.
+(`minecraft:out_of_world`), the damage a player takes when falling out of the world. Other damage there
+does not swap either, nor does removing the void from this tag: below the bottom of the world nobody is
+swapped (that would drop the partner into the void). `/kill` needs no entry: it kills, and a hit that
+kills never swaps.
 
 ## Building
 
 `./gradlew build` builds the jar and runs the unit tests (pure logic: config, damage filter, partner and
 mob choice, cooldown, safe spots) and the gametests (a real dedicated test server with mock players:
 swaps, deaths by a hit, a fall and a cactus, the totem of undying, cooldown, ignored damage, fall
-damage after a swap, mob fallback with and without `safeMobSpotCheck`, `never_swap`, no recursion, commands).
+damage after a swap, mob fallback with and without `safeMobSpotCheck`, `never_swap`, no swap below the
+world, no recursion, commands).
 
 This builds `build/libs/damageplayerswap-<mod version>+26.1.2.jar` for the default version of
 `gradle.properties`. Another Minecraft version: `./gradlew build -Pminecraft_version=<version>

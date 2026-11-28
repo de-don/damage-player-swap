@@ -548,3 +548,54 @@ follows.
   - A protection that cancels damage in an event could only be caught by a test that goes through the
     mod's real registration, but the gametests use their own `SwapService` on purpose (tests run side by
     side in one level). That gap stays, rather than a brittle source scan.
+
+## Step 5: release prep (0.1.0)
+
+### No swap below the world (`WorldBottom`)
+- **What:** a damaged player whose feet are below the lowest block height of their level
+  (`player.getY() < level.getMinY()`, `LevelHeightAccessor.getMinY()`, the same on 26.1-26.3) is not
+  swapped, neither with a player nor with a mob, whatever the damage type. The rule is the pure
+  `WorldBottom.isBelow(y, minY)` (unit tested); `SwapService` checks it in `onDamaged` (before the
+  cooldown, so such a hit does not use it up) and again in `processPending` (a melee hit is noted a
+  tick before its swap; the player may have fallen out of the world since).
+- **Why:** the ignored tag (only `minecraft:out_of_world`) covered only the void damage itself. An arrow,
+  fire or a mob hitting a player who is falling below the world (or the void damage removed from the tag)
+  would still have swapped, and the partner would have been put into the void. The README promised that
+  a player falling out of the world is never swapped; now that holds for every damage type.
+- **Boundary:** feet exactly at `minY` are in the world (standing in the bottom block layer).
+- **Not done:** a *partner* below the world is not excluded. Such a partner is already in the void, and
+  the request was about the damaged player; excluding partners would be a new rule beyond the design.
+  A player above the void (a bridge, a flying player) is a normal partner, as before; with
+  `safeMobSpotCheck` a mob above the void is skipped, as before.
+- **Alternative:** a margin (e.g. `minY - 1`) or vanilla's void kill height (`minY - 64`). Rejected:
+  below `minY` there are no blocks, so any player there can only fall further into the void.
+- **Gametests:** `playerBelowTheWorldIsNotSwapped` (hit below the world: no player swap, no cooldown, no
+  mob swap with a cow floating next to the player) and `playerFallenBelowTheWorldBeforeTheSwapIsNotSwapped`
+  (noted in the world, moved below before the end of the tick).
+
+### Artifact actions: both on v7
+- `build.yml` used `actions/upload-artifact@v7`, `release.yml` `actions/download-artifact@v5`. Both are
+  now on v7. Checked with `git ls-remote --tags` on the public action repositories (2026-11-29): the
+  newest major of upload-artifact is v7, of download-artifact v8. The same major for both was asked
+  for, so v7 (the newest that exists for both). v7 of both use the same artifact backend, so the jars
+  uploaded by the build jobs are found by the release job.
+
+### Repository name
+- The GitHub repository is `de-don/damage-player-swap` (with dashes). Only the links changed (the
+  `contact` URLs of `fabric.mod.json`); the mod id `damageplayerswap`, the package
+  `io.github.dedon.damageplayerswap` and the jar name stay. `release.yml` uses `${GITHUB_REPOSITORY}` and
+  needs no change.
+
+### ru_ru: neutral cooldown text
+- "Перезарядка: %s тиков" was wrong for 1, 2-4, 21, ... ticks (Russian plural forms) and Minecraft's
+  translations have no plural support. Now "Перезарядка на игрока (тики): %s", correct for every number.
+
+### CHANGELOG 0.1.0
+- The changelog was a step-by-step log that also listed things later undone (fall distance reset, fall
+  protection, `minecraft:wither` in the ignored tag, the mob spot check on by default). For the first
+  release it was rewritten as `## 0.1.0`, describing only the final behaviour.
+
+### Matrix run locally
+- `./gradlew clean build -Pminecraft_version=X -Pfabric_api_version=Y` on 26.1, 26.1.1, 26.1.2
+  (0.155.3+26.1.2), 26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all five built, unit tests passed and
+  all 43 gametests passed. With `WorldBottom.isBelow` forced to `false`, both new gametests fail.

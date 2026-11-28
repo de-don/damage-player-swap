@@ -33,7 +33,7 @@ jobs:
       contents: write # needed to create the release
     steps:
       - name: download the jars
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v7
         with:
           pattern: jar-*
           merge-multiple: true

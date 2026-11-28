@@ -8,9 +8,9 @@
 		"denis"
 	],
 	"contact": {
-		"homepage": "https://github.com/de-don/damageplayerswap",
-		"sources": "https://github.com/de-don/damageplayerswap",
-		"issues": "https://github.com/de-don/damageplayerswap/issues"
+		"homepage": "https://github.com/de-don/damage-player-swap",
+		"sources": "https://github.com/de-don/damage-player-swap",
+		"issues": "https://github.com/de-don/damage-player-swap/issues"
 	},
 	"license": "CC0-1.0",
 	"environment": "*",

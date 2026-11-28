@@ -6,7 +6,7 @@
 	"damageplayerswap.command.status.on": "Обмен при уроне: включён.",
 	"damageplayerswap.command.status.disabled": "Обмен при уроне: выключен (\"enabled\": false в конфиге).",
 	"damageplayerswap.command.status.paused": "Обмен при уроне: НА ПАУЗЕ до /dps resume или остановки сервера.",
-	"damageplayerswap.command.status.players": "Игроков в игре (живы, не наблюдатели, во всех измерениях): %s из %s в сети. Перезарядка: %s тиков на игрока.",
+	"damageplayerswap.command.status.players": "Игроков в игре (живы, не наблюдатели, во всех измерениях): %s из %s в сети. Перезарядка на игрока (тики): %s.",
 	"damageplayerswap.command.status.same_dimension": "Игроки меняются местами только в пределах одного измерения (число выше — по всем измерениям).",
 	"damageplayerswap.command.status.mobs_on": "Обмен с мобами: включён, мобы в радиусе %s блоков.",
 	"damageplayerswap.command.status.mobs_off": "Обмен с мобами: выключен.",

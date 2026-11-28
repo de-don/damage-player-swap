@@ -27,6 +27,10 @@ A small Fabric mod (Minecraft 26.1 - 26.3, Java 25), server-side. Vanilla client
   from that, no damage from the swap itself, in particular no suffocation: use the same position the
   other one stood on (in their pose), and only if that is inside a solid block for this entity, put it on
   the nearest free spot; a mob that fits on no free spot nearby is not swapped with.
+- **Below the world:** a damaged player whose feet are below the lowest block height of their level
+  (`player.getY() < level.getMinY()`) is not swapped at all (neither with a player nor with a mob),
+  whatever the damage type, so the partner is never put into the void. Checked when the hit is noted
+  (so it does not use up the cooldown) and again at the swap.
 - Teleports must not retrigger a swap (no recursion).
 
 ## Settings (config/damageplayerswap.json, `/dps reload`)
@@ -63,7 +67,8 @@ In-game settings screen (Mod Menu/Cloth), per-player opt-out, swapping inventori
 - Gametests (src/gametest) for: swap of two mock players, dead player not swapped (death by a melee hit,
   by falling, by a cactus at low health), totem of undying (survived, swapped), cooldown, ignored damage
   type (only the void by default), fall damage after a swap not prevented, mob fallback with one player
-  (spot not checked by default, checked with `safeMobSpotCheck`), never_swap entity type, no recursion.
+  (spot not checked by default, checked with `safeMobSpotCheck`), never_swap entity type, no swap below
+  the world, no recursion.
 - CI matrix on Minecraft 26.1, 26.1.1, 26.1.2, 26.2, 26.3 like damageblockswap
   (`-Pminecraft_version=X -Pfabric_api_version=Y`: 26.1*: 0.155.3+26.1.2, 26.2: 0.161.0+26.2, 26.3: 0.167.0+26.3).
 - Known API move: from 26.2 `Minecraft.setScreen` moved to `Minecraft.gui` (client only, not used here).

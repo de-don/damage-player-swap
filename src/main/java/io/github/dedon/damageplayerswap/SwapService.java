@@ -55,6 +55,10 @@ import java.util.random.RandomGenerator;
  * fits, nothing happens.
  *
  * <p>No fall protection: fall distance is kept through a swap, so a landing after it hurts as usual.
+ *
+ * <p>Below the world: a player whose feet are below the lowest block height of their level
+ * ({@link WorldBottom}) is not swapped, neither with a player nor with a mob, so nobody is put into the void.
+ * Checked when the hit is noted and again at the swap.
  */
 final class SwapService {
 	/** Entity types the mob fallback never picks: bosses and living entities that are not creatures. */
@@ -112,6 +116,8 @@ final class SwapService {
 		// at this point, so a player saved by a totem counts as alive and is swapped.
 		if (player.isDeadOrDying() || player.isRemoved()) return;
 		if (player.isSpectator()) return;
+		// Falling into the void: a swap would put the partner there.
+		if (belowWorld(player)) return;
 		// Checked before the cooldown so ignored damage doesn't use it up.
 		if (damageTypeFilter.ignores(source, cfg)) return;
 		long now = player.level().getServer().getTickCount();
@@ -152,6 +158,13 @@ final class SwapService {
 				String id = player.getUUID().toString();
 				// Died later in the same tick, left, or already moved by an earlier swap of this tick.
 				if (swappedThisTick.contains(id) || player.isDeadOrDying() || player.isRemoved() || player.isSpectator()) {
+					continue;
+				}
+				// Fell below the world since the hit (melee hits are noted a tick earlier).
+				if (belowWorld(player)) {
+					if (cfg.logging()) {
+						DamagePlayerSwap.LOGGER.info("No swap for {}: below the bottom of the world", describe(player));
+					}
 					continue;
 				}
 				// Candidates are a snapshot from the start; partners swapped since are excluded by id.
@@ -258,6 +271,11 @@ final class SwapService {
 		} else {
 			swap.player().sendSystemMessage(Messages.SWAP_MOB.with(swap.partner().getDisplayName()));
 		}
+	}
+
+	/** {@link WorldBottom}: feet below the lowest block height of the player's level. */
+	private static boolean belowWorld(ServerPlayer player) {
+		return WorldBottom.isBelow(player.getY(), player.level().getMinY());
 	}
 
 	private static String dimension(Entity e) {

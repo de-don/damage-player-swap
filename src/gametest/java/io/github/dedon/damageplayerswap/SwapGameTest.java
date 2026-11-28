@@ -930,4 +930,52 @@ public class SwapGameTest {
 		}
 		s.finish();
 	}
+
+	/** Moves {@code p} (no gravity) to {@code below} blocks under the lowest block height of its level. */
+	private static Vec3 putBelowWorld(ServerPlayer p, double below) {
+		Vec3 pos = new Vec3(p.getX(), p.level().getMinY() - below, p.getZ());
+		p.snapTo(pos.x, pos.y, pos.z, p.getYRot(), p.getXRot());
+		return pos;
+	}
+
+	@GameTest
+	public void playerBelowTheWorldIsNotSwapped(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		LivingEntity cow = s.mob("cow", 3.5, 2, 3.5);
+		Vec3 posB = b.position();
+		// Not deep enough for vanilla's own void kill (64 blocks under the bottom), and a generic hit, so the
+		// void damage type rule plays no part.
+		Vec3 posA = putBelowWorld(a, 5);
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "a player below the world was swapped with a player");
+		helper.assertTrue(!s.service.hasCooldownEntry(a.getUUID()), "the hit below the world used up the cooldown");
+		// No player partner, and a mob (no gravity) right next to a in the air down there: without the rule
+		// the mob fallback would swap with it (nobody would be stuck in blocks).
+		s.config(mobs(true, 16, false));
+		s.players.remove(b);
+		cow.snapTo(posA.x + 2, posA.y, posA.z, 0, 0);
+		Vec3 posCow = cow.position();
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "a player below the world was swapped with a mob");
+		s.players.add(b);
+		assertAt(helper, a, posA, "a");
+		assertAt(helper, b, posB, "b");
+		assertAt(helper, cow, posCow, "the cow");
+		s.finish();
+	}
+
+	@GameTest
+	public void playerFallenBelowTheWorldBeforeTheSwapIsNotSwapped(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		Vec3 posB = b.position();
+		// The hit is noted in the world (a melee hit, a tick before its swap); then a falls out of it.
+		s.service.onDamaged(a, s.generic(), 1.0F, 1.0F, false);
+		Vec3 posA = putBelowWorld(a, 0.5);
+		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "a player fallen below the world was swapped");
+		assertAt(helper, a, posA, "a");
+		assertAt(helper, b, posB, "b");
+		s.finish();
+	}
 }
