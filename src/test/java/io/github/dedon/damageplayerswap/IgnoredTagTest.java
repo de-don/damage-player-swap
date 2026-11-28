@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The default tag file holds exactly the repeating/administrative damage types named in the design. */
+/** The default tag file holds only the void, as the design says; everything else (and /kill: lethal) swaps or is covered by the death rule. */
 class IgnoredTagTest {
 	@Test
 	void defaultTagHasTheDesignedEntries() throws Exception {
@@ -33,8 +33,6 @@ class IgnoredTagTest {
 			assertTrue(IdFilter.isValidId(id), id);
 		}
 		assertEquals(values.size(), Set.copyOf(values).size(), "duplicates: " + values);
-		assertEquals(Set.of("minecraft:drown", "minecraft:starve", "minecraft:freeze", "minecraft:in_wall",
-				"minecraft:cramming", "minecraft:out_of_world", "minecraft:outside_border", "minecraft:generic_kill",
-				"minecraft:on_fire", "minecraft:wither", "minecraft:dry_out"), Set.copyOf(values));
+		assertEquals(List.of("minecraft:out_of_world"), values);
 	}
 }

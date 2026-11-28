@@ -26,22 +26,24 @@ else. In single player, put it into your own `mods` folder (the integrated serve
 ## Features
 
 - Taking damage swaps you with a random other player who is alive and not a spectator.
-- No swap if the hit killed you (a totem of undying counts as surviving).
-- Both keep their own view direction (`keepFacing`), fall distance and velocity are reset, nobody keeps
-  riding anything. You take the other player's spot crouching or crawling if they were crouching or
+- No swap if the hit killed you, whatever killed you (a totem of undying counts as surviving: you are
+  swapped).
+- Both keep their own view direction (`keepFacing`), velocity is reset, nobody keeps riding anything. You take the other player's spot crouching or crawling if they were crouching or
   crawling there; only if it would put you inside blocks are you moved to the nearest free spot without
   lava, fire or other harmful blocks.
-- No fall damage from the swap: if the other player was in the air (flying, gliding, jumping), your
-  landing after the swap does not hurt.
-- Repeating or administrative damage does not swap (see `ignoredDamageTypes`).
+- Fall damage is not prevented: your fall distance is kept through the swap, and if the other player
+  was in the air (flying, gliding, jumping), you fall from there and the landing hurts as usual.
+- Every kind of damage swaps (fire, cactus, drowning, suffocation, ...) except falling out of the world
+  into the void (see `ignoredDamageTypes`).
 - A player can cause at most one swap per `cooldownTicks`, and takes part in at most one swap per tick.
 - **Mob fallback** (works in single player): if there is no other player to swap with, you swap with a
   random living mob within `mobSearchRadius` blocks in your dimension: the mob goes to your spot, you to
   its spot. Never picked: bosses and other entity types in the tag `#damageplayerswap:never_swap`
   (ender dragon, wither, armor stand, mannequin; a datapack can add more), your own mount, dead mobs.
-  Only a mob whose spot is safe for you is picked: not in, on or above lava, fire or other harmful
-  blocks, not above the void, not with your head under water, and with room for both of you; if no mob
-  nearby is safe, nothing happens. Tamed, named and leashed mobs can be picked (a leash breaks when its
+  The mob's spot is not checked: a strider on lava or a squid in deep water is a partner like any
+  other. With `safeMobSpotCheck` on, only a mob whose spot is safe for you is picked: not in, on or above
+  lava, fire or other harmful blocks, not above the void, not with your head under water, and with room
+  for both of you; if no mob nearby is safe, nothing happens. Tamed, named and leashed mobs can be picked (a leash breaks when its
   mob is moved away).
 - Chat messages tell the swapped players what happened (`chatMessages`); every swap is logged (`logging`).
   Texts are in English and Russian; players with a vanilla client see English.
@@ -71,19 +73,21 @@ and fall back to their defaults; a file that is not valid JSON is left untouched
 | `sameDimensionOnly` | `false` | only swap with players in the same dimension |
 | `mobFallback` | `true` | swap with a random nearby mob when no player is eligible |
 | `mobSearchRadius` | `64` | blocks, 1..256, for the mob fallback |
+| `safeMobSpotCheck` | `false` | mob fallback only picks a mob whose spot is safe for you (no lava, fire, void, water over the head) |
 | `keepFacing` | `true` | each player (or mob) keeps their own yaw/pitch |
 | `chatMessages` | `true` | tell the swapped players what happened |
 | `logging` | `true` | log every swap |
 
-The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds: drowning, starving,
-freezing, suffocation in a wall, cramming, the void, the world border, `/kill`, burning (`on_fire`),
-the wither effect (`wither`) and drying out.
+The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds only the void
+(`minecraft:out_of_world`): a player falling out of the world is not swapped (that would drop the partner
+into the void). `/kill` needs no entry: it kills, and a hit that kills never swaps.
 
 ## Building
 
 `./gradlew build` builds the jar and runs the unit tests (pure logic: config, damage filter, partner and
 mob choice, cooldown, safe spots) and the gametests (a real dedicated test server with mock players:
-swaps, deaths, cooldown, ignored damage, mob fallback, `never_swap`, no recursion, commands).
+swaps, deaths by a hit, a fall and a cactus, the totem of undying, cooldown, ignored damage, fall
+damage after a swap, mob fallback with and without `safeMobSpotCheck`, `never_swap`, no recursion, commands).
 
 This builds `build/libs/damageplayerswap-<mod version>+26.1.2.jar` for the default version of
 `gradle.properties`. Another Minecraft version: `./gradlew build -Pminecraft_version=<version>

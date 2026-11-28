@@ -33,8 +33,6 @@ public class DamagePlayerSwap implements ModInitializer {
 
 		// Runs at the end of LivingEntity.hurtServer for every hit that went through (see SwapService.onDamaged).
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(service::onDamaged);
-		// No fall damage for a player swapped into the air until they have landed (see SwapService.allowDamage).
-		ServerLivingEntityEvents.ALLOW_DAMAGE.register(service::allowDamage);
 		// The swaps themselves: same tick as the hit, after all entities and packets of the tick.
 		ServerTickEvents.END_SERVER_TICK.register(server -> service.endTick(server));
 

@@ -75,7 +75,7 @@ Non-obvious choices, with the reason and the alternatives. Newest step last.
   `chatMessages`, which are used by later steps), so the file layout does not change between steps.
 - The settings are an immutable record swapped as a whole; the service reads it once per hit.
 
-### Default ignored damage types (`#damageplayerswap:ignored`)
+### Default ignored damage types (`#damageplayerswap:ignored`) (replaced in step 4: only the void)
 `drown, starve, freeze, in_wall, cramming, out_of_world, outside_border, generic_kill, on_fire, dry_out`
 (all checked against the vanilla 26.1.2 damage type list). `in_fire`, `lava`, `hot_floor`, `cactus` are
 deliberately *not* in it: they come from touching something, and swapping away from it is the fun.
@@ -114,7 +114,7 @@ anyway; the check is for mods that hurt them.
 
 ## Step 1: review fixes (`.opus/runs/review_1.md`)
 
-### Fall damage after being swapped into the air (MAJOR, fixed)
+### Fall damage after being swapped into the air (MAJOR, fixed) (removed in step 4: no fall protection)
 - **What:** after a swap both players are "fall protected" (`FallProtection`, pure, unit-tested). Their
   next fall damage (`DamageTypeTags.IS_FALL`: fall, stalagmite, ...) is cancelled through Fabric's
   `ALLOW_DAMAGE`, and that uses the protection up. At the end of every later tick it is dropped once the
@@ -281,7 +281,7 @@ Compiled (main, test, gametest) against 26.2 and 26.3, and the gametests were ru
 
 ## Step 2 review fixes (`.opus/runs/review_2.md`)
 
-### Mob swaps must be safe for the player (MAJOR 1, minor 2, minor 3)
+### Mob swaps must be safe for the player (MAJOR 1, minor 2, minor 3) (step 4: only with `safeMobSpotCheck`, off by default)
 - **What:** a mob swap is planned before anything moves (`EntitySwapper.planWithMob`). The plan is refused if:
   - the player would be inside blocks at the mob's spot in every pose and no nearby fallback spot fits
     (no "use the target as is" for mobs);
@@ -432,3 +432,62 @@ a test server that loaded Minecraft X with Fabric API Y. The loader resolves `de
 too, so the exact-version predicate is proven to accept its own version (26.1 included). Not proven:
 that a jar is refused on another version (loader behaviour, not tested here), and the GitHub workflows
 themselves (`workflow_call`, artifacts, release job) — they can only run on GitHub, after a push.
+
+## Step 4: owner's changes (less protection, more swaps)
+
+### No fall protection, fall distance kept
+- **What:** `FallProtection` (and its unit test), the `ALLOW_DAMAGE` hook and `resetFallDistance()` after
+  the teleport are gone. Velocity is still reset (the design only dropped the fall part).
+- **Why:** the owner wants fall damage after a swap to happen as usual. Checked in the 26.1.2 jar
+  (`javap -c`): neither `Entity.teleportTo` nor `ServerPlayer.teleport` resets `fallDistance` (only
+  landing, water, climbing, bubble columns, riding and cobwebs do), so not resetting it is the vanilla
+  `/tp` behaviour. A player falling 20 blocks who is hit by an arrow and swapped onto the ground takes the
+  fall damage on the next movement; a player swapped into a partner's spot in the air falls from there.
+- `EntitySwapper.settle` still sets `onGround` to match the new spot: it was added for the protection,
+  but a stale "on ground" in mid air would be wrong for vanilla too; harmless to keep.
+- **Gametest:** `fallDamageAfterASwapIsNotPrevented` swaps a player with `fallDistance = 10` into the air,
+  checks the distance is kept, and lands it through vanilla `causeFallDamage`: it hurts and (fall is not
+  ignored) swaps again.
+
+### `safeMobSpotCheck`, default false
+- **What:** new key `safeMobSpotCheck` (default `false`, layout `configVersion` stays 1: a file without
+  the key gets it added on the next load, like any missing key). Off: the mob fallback takes one random
+  eligible mob (`MobPicker.inRandomOrder` with limit 1) and swaps exactly like two players
+  (`EntitySwapper.swap(a, b, keepFacing)`). On: the step 2 behaviour (`planWithMob`, up to 16 random mobs,
+  refuse unsafe spots).
+- **Kept even when off:** the "inside blocks" handling (target pose, then the nearest free spot from
+  `SafeSpotSearch`). That is not a check of the mob's spot but the design's "no suffocation from the swap
+  itself", the same as for two players; and now that `in_wall` is no longer ignored, a player put inside
+  a block would be swapped again on every suffocation hit. So `SafeSpotSearch` and `SafeSpotSearchTest`
+  stay unchanged: they are used by every swap, not only by the mob check.
+- **Alternative:** drop the check code entirely. Rejected: the owner asked to keep it behind an option.
+- **Gametests:** `mobSpotIsNotCheckedByDefault` (a cow on lava is a partner by default); the two old
+  check tests run with the option on (`...WithTheCheck`).
+
+### `#damageplayerswap:ignored` = only `minecraft:out_of_world`
+- **What:** drowning, starving, freezing, `in_wall`, cramming, the world border, fire tick, wither, drying
+  out now swap. `generic_kill` is out: `/kill` kills, and lethal hits never swap (`isDeadOrDying()` in
+  `onDamaged`).
+- **Why the void stays:** a player falling out of the world swapped with a partner would drop the partner
+  into the void (and the player taking the partner's spot would make dying in the void avoidable).
+- **Consequence:** repeating damage (fire, drowning) now swaps once per `cooldownTicks` for as long as it
+  lasts; that is what the owner asked for, the cooldown (default 20 ticks) keeps it from being every hit.
+- **Alternative:** the void left out too, relying on the death rule. Rejected: the void hurts several
+  times before it kills, and the owner named it explicitly.
+
+### Death rule, checked again
+- The rule was already in `SwapService.onDamaged`: `AFTER_DAMAGE` runs after `die()` for a lethal hit, so
+  `isDeadOrDying()` is true, whatever the damage type. A totem sets health back to 1 before that point.
+- **New gametests** (all through the real `hurtServer`, so through `AFTER_DAMAGE`): `deathByAMeleeHitDoesNotSwap`
+  (`mobAttack` of a zombie, a non-lethal hit of the same source swaps first), `deathByFallingDoesNotSwap`
+  (vanilla `causeFallDamage(40, 1)`), `deathByCactusAtLowHealthDoesNotSwap` (1 cactus damage swaps at full
+  health and kills at 1 health), `totemOfUndyingSurvivesAndSwaps` (totem in hand, lethal hit: alive, totem
+  used up, swapped).
+- **Not tested with real blocks:** a real cactus touch or a real landing need client-side movement,
+  which mock players don't have; the tests use the same damage sources and vanilla damage methods.
+
+### Matrix run locally
+`./gradlew build` with `-Pminecraft_version`/`-Pfabric_api_version` for 26.1, 26.1.1, 26.1.2, 26.2 and
+26.3: all five builds pass, unit tests and all 40 gametests on each. All APIs used by the new tests (`DamageSources.fellOutOfWorld/cactus/onFire/
+mobAttack`, `LivingEntity.causeFallDamage(double, float, DamageSource)`, `Items.TOTEM_OF_UNDYING`) were
+checked with `javap` in the 26.1.2, 26.2 and 26.3 jars and are the same.

@@ -13,6 +13,7 @@ import java.util.List;
  * @param sameDimensionOnly  only swap with players in the same dimension
  * @param mobFallback        swap with a nearby mob when no other player is eligible
  * @param mobSearchRadius    blocks, {@value #MIN_MOB_SEARCH_RADIUS}..{@value #MAX_MOB_SEARCH_RADIUS}
+ * @param safeMobSpotCheck   mob fallback only swaps to a mob whose spot is safe for the player (off by default)
  * @param keepFacing         each entity keeps its own yaw/pitch
  * @param chatMessages       tell the players what happened
  * @param logging            log swaps
@@ -24,11 +25,12 @@ public record SwapConfig(
 		boolean sameDimensionOnly,
 		boolean mobFallback,
 		int mobSearchRadius,
+		boolean safeMobSpotCheck,
 		boolean keepFacing,
 		boolean chatMessages,
 		boolean logging) {
 
-	/** By default the damage types in this tag don't cause a swap (see the tag file for the list). */
+	/** By default the damage types in this tag don't cause a swap: only falling out of the world (the void). */
 	public static final List<String> DEFAULT_IGNORED_DAMAGE_TYPES = List.of("#" + DamagePlayerSwap.MOD_ID + ":ignored");
 	public static final int DEFAULT_COOLDOWN_TICKS = 20;
 	public static final int DEFAULT_MOB_SEARCH_RADIUS = 64;
@@ -37,7 +39,7 @@ public record SwapConfig(
 	public static final int MAX_MOB_SEARCH_RADIUS = 256;
 
 	public static final SwapConfig DEFAULTS = new SwapConfig(true, DEFAULT_IGNORED_DAMAGE_TYPES,
-			DEFAULT_COOLDOWN_TICKS, false, true, DEFAULT_MOB_SEARCH_RADIUS, true, true, true);
+			DEFAULT_COOLDOWN_TICKS, false, true, DEFAULT_MOB_SEARCH_RADIUS, false, true, true, true);
 
 	public SwapConfig {
 		ignoredDamageTypes = List.copyOf(ignoredDamageTypes);
@@ -46,6 +48,6 @@ public record SwapConfig(
 	/** A copy with another master switch (used by tests and, later, the settings commands). */
 	public SwapConfig withEnabled(boolean value) {
 		return new SwapConfig(value, ignoredDamageTypes, cooldownTicks, sameDimensionOnly, mobFallback,
-				mobSearchRadius, keepFacing, chatMessages, logging);
+				mobSearchRadius, safeMobSpotCheck, keepFacing, chatMessages, logging);
 	}
 }

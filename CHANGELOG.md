@@ -32,3 +32,12 @@
 - Gametests: a real hit on the player during a mob swap does not cause another swap; a player who
   leaves loses their cooldown and pending hit.
 - README: requirements, installation (server only, vanilla clients need nothing), building.
+- No fall protection any more: fall distance is kept through a swap and the landing after it hurts as
+  usual (`FallProtection` removed).
+- The mob's spot is no longer checked by default: new setting `safeMobSpotCheck` (default `false`) turns
+  the safety check of step 2 back on. Only `never_swap` entity types (bosses) are excluded by default.
+- The default ignored tag `damageplayerswap:ignored` holds only the void (`minecraft:out_of_world`);
+  drowning, fire, cactus, suffocation, starving, the world border etc. now swap. `generic_kill` (`/kill`)
+  was removed: it kills, and lethal hits never swap.
+- Gametests: no swap on death by a melee hit, by falling or by a cactus at low health; a player saved by a
+  totem of undying is swapped; fall damage after a swap is not prevented; mob spot unchecked by default.

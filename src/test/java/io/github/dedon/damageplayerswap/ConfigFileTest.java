@@ -37,6 +37,7 @@ class ConfigFileTest {
 		assertFalse(d.sameDimensionOnly());
 		assertTrue(d.mobFallback());
 		assertEquals(64, d.mobSearchRadius());
+		assertFalse(d.safeMobSpotCheck(), "the mob's spot is not checked by default");
 		assertTrue(d.keepFacing());
 		assertTrue(d.chatMessages());
 		assertTrue(d.logging());
@@ -55,6 +56,16 @@ class ConfigFileTest {
 	}
 
 	@Test
+	void fileWithoutSafeMobSpotCheckGetsItAddedOff() throws Exception {
+		// A config written by an earlier build of 0.1 has no safeMobSpotCheck key.
+		ConfigFile.Result result = loadText("{\"configVersion\": 1, \"mobFallback\": true}");
+		assertNull(result.error());
+		assertFalse(result.config().safeMobSpotCheck());
+		assertTrue(result.warnings().isEmpty(), result.warnings().toString());
+		assertTrue(Files.readString(file()).contains("\"safeMobSpotCheck\": false"));
+	}
+
+	@Test
 	void writtenFileReadsBackUnchanged() throws Exception {
 		ConfigFile.load(file());
 		String first = Files.readString(file());
@@ -68,9 +79,9 @@ class ConfigFileTest {
 	void valuesAreReadAndRoundTrip() throws Exception {
 		ConfigFile.Result result = loadText("""
 				{"configVersion": 1, "enabled": false, "ignoredDamageTypes": ["minecraft:fall"], "cooldownTicks": 0,
-				 "sameDimensionOnly": true, "mobFallback": false, "mobSearchRadius": 16, "keepFacing": false,
+				 "sameDimensionOnly": true, "mobFallback": false, "mobSearchRadius": 16, "safeMobSpotCheck": true, "keepFacing": false,
 				 "chatMessages": false, "logging": false}""");
-		SwapConfig expected = new SwapConfig(false, List.of("minecraft:fall"), 0, true, false, 16, false, false, false);
+		SwapConfig expected = new SwapConfig(false, List.of("minecraft:fall"), 0, true, false, 16, true, false, false, false);
 		assertNull(result.error());
 		assertEquals(expected, result.config());
 		assertTrue(result.warnings().isEmpty(), result.warnings().toString());

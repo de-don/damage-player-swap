@@ -18,17 +18,19 @@ import java.util.Set;
 
 /**
  * Swaps the places of two entities, both within the same call (so in the same tick): each goes to where
- * the other stood, dimension included. Then: fall distance and velocity reset, nobody keeps riding or
- * carrying anything, and each keeps its own view direction ({@code keepFacing}) or takes the other's.
+ * the other stood, dimension included. Then: velocity reset (fall distance is kept, so a fall after the
+ * swap hurts as usual), nobody keeps riding or carrying anything, and each keeps its own view direction
+ * ({@code keepFacing}) or takes the other's.
  *
  * <p>No damage may come from the swap itself: the target is where the other one stood, but the two
  * may differ in size (or the other was crouching or crawling through a gap), so the pose is adapted, and
  * if the target would put this entity inside blocks in any pose, the nearest free spot from
- * {@link SafeSpotSearch} is used instead. Fall damage after landing is handled by {@link SwapService}.
+ * {@link SafeSpotSearch} is used instead. Fall damage after landing is not prevented (vanilla rules).
  *
- * <p>Two players are always swapped (the spot was safe for the other player). A swap with a mob is
- * {@link #planWithMob planned} first and refused if the mob's spot is not safe for the player, or if
- * either of them would be stuck inside blocks; the caller then tries another mob.
+ * <p>Two players, and by default a player and a mob, are always swapped this way. Only with the setting
+ * {@code safeMobSpotCheck} a swap with a mob is {@link #planWithMob planned} first and refused if the mob's
+ * spot is not safe for the player, or if either of them would be stuck inside blocks; the caller then
+ * tries another mob.
  */
 final class EntitySwapper {
 	/** Where an entity was right before the swap. */
@@ -74,7 +76,8 @@ final class EntitySwapper {
 	}
 
 	/**
-	 * Plans the swap of a damaged player with a mob, changing nothing. Null if it is not safe: the player
+	 * {@code safeMobSpotCheck} only. Plans the swap of a damaged player with a mob, changing nothing. Null
+	 * if it is not safe: the player
 	 * would be inside blocks, in or above lava, fire or another harmful block (also further down, where a
 	 * fall from the mob's spot would end), above the void, or with the eyes under water; or the mob would be
 	 * inside blocks at the player's spot. A mob at the player's spot is not checked for hazards: the player
@@ -124,7 +127,7 @@ final class EntitySwapper {
 		if (!e.teleportTo(level, pos.x, pos.y, pos.z, Set.of(), facing.yRot(), facing.xRot(), true)) {
 			return false;
 		}
-		e.resetFallDistance();
+		// Fall distance is deliberately kept (vanilla teleports keep it too): no fall protection.
 		e.setDeltaMovement(Vec3.ZERO);
 		VelocitySync.mark(e); // send the zero velocity to the client too
 		return true;
@@ -138,8 +141,7 @@ final class EntitySwapper {
 			e.setPose(target.pose());
 		}
 		// The server's onGround still describes the old spot, and the client's movement packets are ignored
-		// until it confirms the teleport. Fall protection (SwapService) ends when the player is on the
-		// ground, so it must not see a stale "true" while the player hangs in the air.
+		// until it confirms the teleport: make it describe the new one.
 		e.setOnGround(!e.level().noCollision(e, e.getBoundingBox().move(0, -0.05, 0)));
 	}
 
@@ -217,9 +219,9 @@ final class EntitySwapper {
 
 	/**
 	 * The mob's spot for the player (mob swaps only): nothing harmful in or right under the box, the eyes not
-	 * in water (drowning is an ignored damage type, so it would not even swap the player away), and if the
+	 * in water (drowning only swaps the player away again after the cooldown), and if the
 	 * spot is in the air (a ghast, a flying parrot, a strider's lava sea), the fall ends on something solid
-	 * or in water, not in lava, fire or the void. Fall damage itself is cancelled by the fall protection.
+	 * or in water, not in lava, fire or the void. Fall damage itself is not prevented.
 	 */
 	private static boolean safeForPlayer(ServerLevel level, Target target) {
 		AABB box = target.dims().makeBoundingBox(target.pos());

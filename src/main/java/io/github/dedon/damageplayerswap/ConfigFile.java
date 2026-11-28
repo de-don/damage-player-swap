@@ -39,23 +39,27 @@ import java.util.Set;
  * </ul>
  */
 final class ConfigFile {
-	/** Version of the file layout. 1: mod 0.1.0. */
+	/**
+	 * Version of the file layout. 1: mod 0.1.0 (a file without {@code safeMobSpotCheck} simply gets the key
+	 * added with its default on the next load, so the layout version stays 1).
+	 */
 	static final int CONFIG_VERSION = 1;
 	static final String FILE_NAME = DamagePlayerSwap.MOD_ID + ".json";
 
 	private static final Map<String, String> HELP = Map.of(
 			"enabled", "Master switch. false = taking damage never swaps anybody.",
-			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds drowning, starving, freezing, suffocation in a wall, cramming, the void, the world border, /kill, burning (on_fire), the wither effect and drying out; a datapack can change it. Use [] to let every damage type cause swaps.",
+			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds only the void (falling out of the world); a datapack can change it. A hit that kills never swaps anyway. Use [] to let every damage type cause swaps.",
 			"cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown.",
 			"sameDimensionOnly", "Only swap with players in the same dimension.",
 			"mobFallback", "When no other player can be swapped with, swap with a random living mob within mobSearchRadius blocks in the same dimension instead (makes the mod work in single player). Entity types in the tag #damageplayerswap:never_swap (the ender dragon, the wither, armor stands, mannequins; a datapack can change it) are never picked.",
 			"mobSearchRadius", "How far to look for a mob for the mob fallback, in blocks (" + SwapConfig.MIN_MOB_SEARCH_RADIUS + ".." + SwapConfig.MAX_MOB_SEARCH_RADIUS + ").",
+			"safeMobSpotCheck", "Mob fallback only. true = swap only with a mob whose spot is safe for the player (no lava, fire, cactus or other harmful block in or under it, no fall into lava or the void, eyes not under water, nobody stuck in blocks); mobs with an unsafe spot are skipped. false (default) = the mob's spot is not checked, like a player's spot.",
 			"keepFacing", "Each swapped entity keeps looking where it looked. false = each takes over the other's view direction.",
 			"chatMessages", "Tell the swapped players what happened.",
 			"logging", "Write every swap to the server log.");
 
 	private static final Set<String> KEYS = Set.of("configVersion", "enabled", "ignoredDamageTypes", "cooldownTicks",
-			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "keepFacing", "chatMessages", "logging");
+			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "safeMobSpotCheck", "keepFacing", "chatMessages", "logging");
 
 	/**
 	 * @param config   the settings to use (defaults if the file was unusable)
@@ -134,10 +138,11 @@ final class ConfigFile {
 		boolean mobFallback = readBoolean(root, rejected, "mobFallback", d.mobFallback(), warnings);
 		int radius = readInt(root, rejected, "mobSearchRadius", d.mobSearchRadius(),
 				SwapConfig.MIN_MOB_SEARCH_RADIUS, SwapConfig.MAX_MOB_SEARCH_RADIUS, warnings);
+		boolean safeMobSpot = readBoolean(root, rejected, "safeMobSpotCheck", d.safeMobSpotCheck(), warnings);
 		boolean keepFacing = readBoolean(root, rejected, "keepFacing", d.keepFacing(), warnings);
 		boolean chat = readBoolean(root, rejected, "chatMessages", d.chatMessages(), warnings);
 		boolean logging = readBoolean(root, rejected, "logging", d.logging(), warnings);
-		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, keepFacing, chat, logging);
+		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, safeMobSpot, keepFacing, chat, logging);
 	}
 
 	private static boolean readBoolean(JsonObject root, Set<String> rejected, String key, boolean fallback, List<String> warnings) {
@@ -226,6 +231,7 @@ final class ConfigFile {
 		add(out, "sameDimensionOnly", new JsonPrimitive(config.sameDimensionOnly()));
 		add(out, "mobFallback", new JsonPrimitive(config.mobFallback()));
 		add(out, "mobSearchRadius", new JsonPrimitive(config.mobSearchRadius()));
+		add(out, "safeMobSpotCheck", new JsonPrimitive(config.safeMobSpotCheck()));
 		add(out, "keepFacing", new JsonPrimitive(config.keepFacing()));
 		add(out, "chatMessages", new JsonPrimitive(config.chatMessages()));
 		add(out, "logging", new JsonPrimitive(config.logging()));

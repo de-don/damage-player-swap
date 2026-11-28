@@ -16,12 +16,15 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -58,10 +61,6 @@ public class SwapGameTest {
 				service.onDamaged(entity, source, base, taken, blocked);
 			}
 		});
-		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
-			SwapService service = ROUTES.get(entity.getUUID());
-			return service == null || service.allowDamage(entity, source, amount);
-		});
 	}
 
 	/** One test's world: its players, its settings, its service. */
@@ -95,7 +94,7 @@ public class SwapGameTest {
 			e.snapTo(pos.x, pos.y, pos.z, 0, 0);
 			helper.assertTrue(level().addFreshEntity(e), id + " was not added");
 			mobs.add(e);
-			// Its hits (fall protection) go to this test's service too.
+			// Its hits go to this test's service too (they never swap: only players are swapped on damage).
 			ROUTES.put(e.getUUID(), service);
 			return (LivingEntity) e;
 		}
@@ -165,13 +164,23 @@ public class SwapGameTest {
 	private static SwapConfig with(int cooldown, boolean sameDimensionOnly, boolean keepFacing, List<String> ignored) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return new SwapConfig(true, ignored, cooldown, sameDimensionOnly, d.mobFallback(), d.mobSearchRadius(),
-				keepFacing, d.chatMessages(), false);
+				d.safeMobSpotCheck(), keepFacing, d.chatMessages(), false);
 	}
 
+	/** Mob fallback settings with the default {@code safeMobSpotCheck} (off). */
 	private static SwapConfig mobs(boolean mobFallback, int radius, boolean sameDimensionOnly) {
+		return mobs(mobFallback, radius, sameDimensionOnly, SwapConfig.DEFAULTS.safeMobSpotCheck());
+	}
+
+	private static SwapConfig mobs(boolean mobFallback, int radius, boolean sameDimensionOnly, boolean safeMobSpotCheck) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return new SwapConfig(true, d.ignoredDamageTypes(), 0, sameDimensionOnly, mobFallback, radius,
-				d.keepFacing(), true, true);
+				safeMobSpotCheck, d.keepFacing(), true, true);
+	}
+
+	/** Mob fallback with {@code safeMobSpotCheck} on. */
+	private static SwapConfig checkedMobs() {
+		return mobs(true, 16, false, true);
 	}
 
 	private static void assertAt(GameTestHelper h, Entity e, Vec3 expected, String what) {
@@ -196,7 +205,8 @@ public class SwapGameTest {
 		assertAt(helper, b, posA, "b");
 		helper.assertTrue(a.getYRot() == 10 && a.getXRot() == 5, "a lost its facing: " + a.getYRot() + "/" + a.getXRot());
 		helper.assertTrue(b.getYRot() == 90 && b.getXRot() == -20, "b lost its facing: " + b.getYRot() + "/" + b.getXRot());
-		helper.assertTrue(a.fallDistance == 0 && b.fallDistance == 0, "fall distance not reset");
+		// No fall protection: each keeps its own fall distance, a landing hurts as usual.
+		helper.assertTrue(a.fallDistance == 12 && b.fallDistance == 7, "fall distance changed: " + a.fallDistance + "/" + b.fallDistance);
 		helper.assertTrue(a.getDeltaMovement().equals(Vec3.ZERO), "velocity not reset: " + a.getDeltaMovement());
 		helper.assertTrue(VelocitySync.available(), "neither Entity.syncVelocity nor Entity.hurtMarked found");
 		helper.assertTrue(s.service.hasCooldownEntry(a.getUUID()) && !s.service.hasCooldownEntry(b.getUUID()),
@@ -245,6 +255,76 @@ public class SwapGameTest {
 		s.finish();
 	}
 
+	/**
+	 * A lethal hit of {@code source} through the real {@code hurtServer} (so through AFTER_DAMAGE): the player
+	 * dies, and nobody is swapped or moved.
+	 */
+	private static void assertLethalDoesNotSwap(Setup s, ServerPlayer a, ServerPlayer b, Runnable hit, String what) {
+		Vec3 posA = a.position();
+		Vec3 posB = b.position();
+		hit.run();
+		s.helper.assertTrue(a.isDeadOrDying(), what + " should have killed a");
+		s.helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "a player killed by " + what + " was swapped");
+		s.helper.assertTrue(!s.service.hasCooldownEntry(a.getUUID()), "a lethal " + what + " was counted");
+		assertAt(s.helper, a, posA, "a");
+		assertAt(s.helper, b, posB, "b");
+	}
+
+	@GameTest
+	public void deathByAMeleeHitDoesNotSwap(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		LivingEntity zombie = s.mob("zombie", 3.5, 2, 1.5);
+		// The same source a zombie's melee attack uses; first a hit that does not kill: that swaps.
+		helper.assertTrue(a.hurtServer(s.level(), s.level().damageSources().mobAttack(zombie), 2.0F), "the hit missed");
+		helper.assertTrue(s.service.processPending(s.server()).size() == 1, "a survived melee hit should swap");
+		assertLethalDoesNotSwap(s, b, a,
+				() -> b.hurtServer(s.level(), s.level().damageSources().mobAttack(zombie), 1000.0F), "a melee hit");
+		s.finish();
+	}
+
+	@GameTest
+	public void deathByFallingDoesNotSwap(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		// Vanilla's landing: 3 blocks are free, 40 blocks are 37 damage, more than 20 health.
+		assertLethalDoesNotSwap(s, a, b,
+				() -> a.causeFallDamage(40.0, 1.0F, s.level().damageSources().fall()), "a fall");
+		s.finish();
+	}
+
+	@GameTest
+	public void deathByCactusAtLowHealthDoesNotSwap(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		// A cactus does 1 damage per touch: at full health it swaps, at 1 health it kills.
+		helper.assertTrue(a.hurtServer(s.level(), s.level().damageSources().cactus(), 1.0F), "the cactus missed");
+		helper.assertTrue(s.service.processPending(s.server()).size() == 1, "a survived cactus hit should swap");
+		b.setHealth(1.0F);
+		assertLethalDoesNotSwap(s, b, a,
+				() -> b.hurtServer(s.level(), s.level().damageSources().cactus(), 1.0F), "a cactus");
+		s.finish();
+	}
+
+	@GameTest
+	public void totemOfUndyingSurvivesAndSwaps(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		Vec3 posB = b.position();
+		a.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+		a.hurtServer(s.level(), s.generic(), 1000.0F);
+		helper.assertTrue(!a.isDeadOrDying() && a.getHealth() > 0, "the totem did not save a");
+		helper.assertTrue(a.getMainHandItem().isEmpty(), "the totem was not used up");
+		List<SwapService.Swap> swaps = s.service.processPending(s.server());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).player() == a, "a player saved by a totem should swap, got " + swaps);
+		assertAt(helper, a, posB, "a");
+		s.finish();
+	}
+
 	@GameTest
 	public void deadPlayersAreNeitherSwappedNorPartners(GameTestHelper helper) {
 		Setup s = new Setup(helper);
@@ -276,7 +356,7 @@ public class SwapGameTest {
 	}
 
 	@GameTest
-	public void ignoredDamageTypeDoesNotSwap(GameTestHelper helper) {
+	public void onlyTheVoidIsIgnoredByDefault(GameTestHelper helper) {
 		Setup s = new Setup(helper);
 		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
 		s.player(5.5, 2, 5.5, 0, 0);
@@ -284,13 +364,19 @@ public class SwapGameTest {
 		List<String> problems = s.service.damageTypeFilter().problems(SwapConfig.DEFAULTS, s.level().registryAccess());
 		helper.assertTrue(problems.isEmpty(), "default list has problems: " + problems);
 
-		helper.assertTrue(s.hit(a, s.level().damageSources().drown()).isEmpty(), "drowning swapped");
-		helper.assertTrue(s.hit(a, s.level().damageSources().inWall()).isEmpty(), "suffocation swapped");
+		var sources = s.level().damageSources();
+		helper.assertTrue(s.hit(a, sources.fellOutOfWorld()).isEmpty(), "the void swapped");
 		helper.assertTrue(!s.service.hasCooldownEntry(a.getUUID()), "ignored damage used up the cooldown");
-		helper.assertTrue(s.hit(a, s.level().damageSources().fall()).size() == 1, "fall damage should swap");
+		// No cooldown from here on, so every hit below can swap.
+		s.config(with(0, false, true, SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
+		for (DamageSource source : List.of(sources.fall(), sources.drown(), sources.inWall(), sources.onFire(),
+				sources.cactus(), sources.generic())) {
+			helper.assertTrue(s.hit(a, source).size() == 1, source.getMsgId() + " should swap");
+		}
 
-		s.config(with(0, false, true, List.of()));
-		helper.assertTrue(s.hit(a, s.level().damageSources().drown()).size() == 1, "with [] drowning should swap");
+		s.config(with(0, false, true, List.of("minecraft:drown")));
+		helper.assertTrue(s.hit(a, sources.drown()).isEmpty(), "a configured ignored type swapped");
+		helper.assertTrue(s.hit(a, sources.fellOutOfWorld()).size() == 1, "with the void not listed it should swap");
 		s.finish();
 	}
 
@@ -396,7 +482,7 @@ public class SwapGameTest {
 	}
 
 	@GameTest
-	public void noFallDamageWhenSwappedIntoTheAir(GameTestHelper helper) {
+	public void fallDamageAfterASwapIsNotPrevented(GameTestHelper helper) {
 		Setup s = new Setup(helper);
 		s.config(with(0, false, true, SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
 		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
@@ -404,37 +490,17 @@ public class SwapGameTest {
 		ServerPlayer b = s.player(5.5, 5, 5.5, 0, 0);
 		helper.setBlock(new BlockPos(5, 4, 5), Blocks.AIR);
 		helper.setBlock(new BlockPos(5, 3, 5), Blocks.AIR);
+		a.fallDistance = 10;
 		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
 		helper.assertTrue(!a.onGround(), "a should be in the air after the swap");
-		helper.assertTrue(s.service.isFallProtected(a.getUUID()), "a is not protected from the fall");
+		helper.assertTrue(a.fallDistance == 10, "the swap changed the fall distance: " + a.fallDistance);
 
+		// The landing, through vanilla's fall damage: it hurts, and (fall is not ignored) swaps again.
 		float health = a.getHealth();
-		boolean hurt = a.hurtServer(s.level(), s.level().damageSources().fall(), 6.0F);
-		helper.assertTrue(!hurt && a.getHealth() == health, "the landing after the swap hurt");
-		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "the cancelled fall caused a swap");
-		helper.assertTrue(!s.service.isFallProtected(a.getUUID()), "the landing should use the protection up");
+		boolean hurt = a.causeFallDamage(a.fallDistance, 1.0F, s.level().damageSources().fall());
+		helper.assertTrue(hurt && a.getHealth() < health, "the landing after the swap did not hurt");
+		helper.assertTrue(s.service.processPending(s.server()).size() == 1, "the fall damage did not swap");
 		s.finish();
-	}
-
-	@GameTest
-	public void fallProtectionEndsOnLanding(GameTestHelper helper) {
-		Setup s = new Setup(helper);
-		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
-		s.player(5.5, 5, 5.5, 0, 0);
-		helper.setBlock(new BlockPos(5, 4, 5), Blocks.AIR);
-		helper.setBlock(new BlockPos(5, 3, 5), Blocks.AIR);
-		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
-		helper.runAfterDelay(2, () -> {
-			s.service.updateFallProtection(s.server());
-			helper.assertTrue(s.service.isFallProtected(a.getUUID()), "protection ended while still in the air");
-			a.setOnGround(true);
-			s.service.updateFallProtection(s.server());
-			helper.assertTrue(!s.service.isFallProtected(a.getUUID()), "protection did not end on landing");
-			float health = a.getHealth();
-			a.hurtServer(s.level(), s.level().damageSources().fall(), 2.0F);
-			helper.assertTrue(a.getHealth() < health, "a later real fall must hurt");
-			s.finish();
-		});
 	}
 
 	@GameTest
@@ -553,22 +619,24 @@ public class SwapGameTest {
 		helper.assertTrue(a.getYRot() == 10 && a.getXRot() == 5, "a lost its facing");
 		helper.assertTrue(cow.getYRot() == cowYaw, "the cow lost its facing");
 		helper.assertTrue(s.service.hasCooldownEntry(a.getUUID()), "a mob swap must use up the cooldown");
-		helper.assertTrue(s.service.isFallProtected(cow.getUUID()), "the mob is not protected from a fall");
 		s.finish();
 	}
 
 	@GameTest
-	public void mobSwappedIntoTheAirTakesNoFallDamage(GameTestHelper helper) {
+	public void mobSpotIsNotCheckedByDefault(GameTestHelper helper) {
 		Setup s = new Setup(helper);
 		s.config(mobs(true, 16, false));
-		ServerPlayer a = s.player(1.5, 5, 1.5, 0, 0);
-		helper.setBlock(new BlockPos(1, 4, 1), Blocks.AIR);
-		helper.setBlock(new BlockPos(1, 3, 1), Blocks.AIR);
-		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
-		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
-		float health = cow.getHealth();
-		boolean hurt = cow.hurtServer(s.level(), s.level().damageSources().fall(), 6.0F);
-		helper.assertTrue(!hurt && cow.getHealth() == health, "the mob's landing after the swap hurt");
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		// Stands on lava (a strider on the lava sea): with safeMobSpotCheck off it is a partner like any other.
+		LivingEntity onLava = s.mob("cow", 5.5, 2, 5.5);
+		helper.setBlock(new BlockPos(5, 1, 5), Blocks.LAVA);
+		Vec3 posA = a.position();
+		Vec3 posMob = onLava.position();
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == onLava,
+				"expected the swap with the cow on lava, got " + swaps);
+		assertAt(helper, a, posMob, "a");
+		assertAt(helper, onLava, posA, "the cow");
 		s.finish();
 	}
 
@@ -681,9 +749,9 @@ public class SwapGameTest {
 	}
 
 	@GameTest
-	public void mobsWithAnUnsafeSpotAreSkipped(GameTestHelper helper) {
+	public void mobsWithAnUnsafeSpotAreSkippedWithTheCheck(GameTestHelper helper) {
 		Setup s = new Setup(helper);
-		s.config(mobs(true, 16, false));
+		s.config(checkedMobs());
 		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
 		// Stands on lava (a strider on the lava sea).
 		LivingEntity onLava = s.mob("cow", 5.5, 2, 5.5);
@@ -714,9 +782,9 @@ public class SwapGameTest {
 	}
 
 	@GameTest
-	public void noMobSwapWhenTheMobWouldBeStuckInBlocks(GameTestHelper helper) {
+	public void noMobSwapWhenTheMobWouldBeStuckInBlocksWithTheCheck(GameTestHelper helper) {
 		Setup s = new Setup(helper);
-		s.config(mobs(true, 16, false));
+		s.config(checkedMobs());
 		// The player in a 1x2 hole in a block of stone: an iron golem fits nowhere near it.
 		for (int x = 1; x <= 5; x++) {
 			for (int y = 1; y <= 6; y++) {

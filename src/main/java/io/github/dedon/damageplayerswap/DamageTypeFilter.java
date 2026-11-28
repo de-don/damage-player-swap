@@ -15,9 +15,9 @@ import java.util.Map;
 
 /**
  * Which kinds of damage don't cause a swap: {@link SwapConfig#ignoredDamageTypes()}, by default the tag
- * {@code #damageplayerswap:ignored} (drowning, starving, suffocation, the void, /kill, burning, ...).
- * These repeat every few ticks for as long as a situation lasts, or are administrative, so a swap on
- * each of them would be noise. The matching rules live in {@link IdFilter}. Server thread only.
+ * {@code #damageplayerswap:ignored}, which holds only the void ({@code minecraft:out_of_world}): falling out
+ * of the world must not swap a partner into the void. Every other damage type swaps (lethal hits never do,
+ * see {@link SwapService#onDamaged}). The matching rules live in {@link IdFilter}. Server thread only.
  */
 final class DamageTypeFilter {
 	private SwapConfig builtFor;
