@@ -48,10 +48,11 @@ import java.util.random.RandomGenerator;
  *
  * <p>Mob fallback: a damaged player with no eligible player partner swaps with a random living non-player
  * entity within {@code mobSearchRadius} blocks in their own level ({@link MobPicker}); entity types in
- * {@link #NEVER_SWAP} (bosses) are never picked. By default the mob's spot is not checked: the swap works
- * like one with a player. With {@code safeMobSpotCheck} on, mobs are tried in random order and only a mob
- * whose spot is safe for the player (and where neither would be stuck in blocks, see
- * {@link EntitySwapper#planWithMob}) is swapped with; if none is, nothing happens.
+ * {@link #NEVER_SWAP} (bosses) are never picked. Mobs are tried in random order, and a mob where the player
+ * or the mob would be stuck in blocks (no free spot nearby, {@link EntitySwapper#planWithMob}) is skipped.
+ * By default the mob's spot is not checked otherwise: lava or the void there are the player's problem. With
+ * {@code safeMobSpotCheck} on, only a mob whose spot is also safe for the player is swapped with. If no mob
+ * fits, nothing happens.
  *
  * <p>No fall protection: fall distance is kept through a swap, so a landing after it hurts as usual.
  */
@@ -162,16 +163,11 @@ final class SwapService {
 					other = partner.get();
 				} else if (cfg.mobFallback()) {
 					// No eligible player (alone, all spectators, all elsewhere with sameDimensionOnly, or all
-					// already swapped this tick): a random mob nearby, in the player's own level (with
-					// safeMobSpotCheck: one whose spot is safe for the player).
-					if (cfg.safeMobSpotCheck()) {
-						mobPlan = planMobSwap(player, swappedThisTick, cfg);
-						if (mobPlan != null) {
-							other = (LivingEntity) mobPlan.b();
-						}
-					} else {
-						List<LivingEntity> mobs = mobsInRandomOrder(player, swappedThisTick, cfg.mobSearchRadius(), 1);
-						other = mobs.isEmpty() ? null : mobs.get(0);
+					// already swapped this tick): a random mob nearby, in the player's own level, that neither
+					// would be stuck in blocks with (with safeMobSpotCheck: also safe for the player).
+					mobPlan = planMobSwap(player, swappedThisTick, cfg);
+					if (mobPlan != null) {
+						other = (LivingEntity) mobPlan.b();
 					}
 				}
 				if (other == null || other.isRemoved() || other.isDeadOrDying()) {
@@ -207,27 +203,29 @@ final class SwapService {
 	}
 
 	/**
-	 * With {@code safeMobSpotCheck}: at most this many mobs are checked for a safe swap per damaged player;
-	 * each check looks at blocks down to the bottom of the world in the worst case.
+	 * At most this many mobs are tried per damaged player; with {@code safeMobSpotCheck} each check looks at
+	 * blocks down to the bottom of the world in the worst case.
 	 */
 	static final int MAX_MOB_TRIES = 16;
 
 	/**
-	 * {@code safeMobSpotCheck}: a swap with a random {@link MobPicker eligible} living non-player entity within
-	 * {@code mobSearchRadius} blocks of the player, in the player's level, that is
-	 * {@link EntitySwapper#planWithMob safe}; mobs are tried in random order. Null if there is none. Only
-	 * loaded entities are seen.
+	 * A swap with a random {@link MobPicker eligible} living non-player entity within {@code mobSearchRadius}
+	 * blocks of the player, in the player's level, that {@link EntitySwapper#planWithMob fits} (neither stuck
+	 * in blocks; with {@code safeMobSpotCheck} also safe for the player); mobs are tried in random order.
+	 * Null if there is none. Only loaded entities are seen.
 	 */
 	private EntitySwapper.Plan planMobSwap(ServerPlayer player, Set<String> excluded, SwapConfig cfg) {
 		List<LivingEntity> mobs = mobsInRandomOrder(player, excluded, cfg.mobSearchRadius(), MAX_MOB_TRIES);
 		for (LivingEntity mob : mobs) {
-			EntitySwapper.Plan plan = EntitySwapper.planWithMob(player, mob);
+			EntitySwapper.Plan plan = EntitySwapper.planWithMob(player, mob, cfg.safeMobSpotCheck());
 			if (plan != null) {
 				return plan;
 			}
 		}
 		if (!mobs.isEmpty() && cfg.logging()) {
-			DamagePlayerSwap.LOGGER.info("No swap for {}: no spot of the {} mob(s) tried nearby is safe",
+			DamagePlayerSwap.LOGGER.info(cfg.safeMobSpotCheck()
+							? "No swap for {}: no spot of the {} mob(s) tried nearby is safe"
+							: "No swap for {}: each of the {} mob(s) tried nearby would be stuck in blocks",
 					describe(player), mobs.size());
 		}
 		return null;

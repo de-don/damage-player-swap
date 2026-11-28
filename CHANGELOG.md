@@ -41,3 +41,8 @@
   was removed: it kills, and lethal hits never swap.
 - Gametests: no swap on death by a melee hit, by falling or by a cactus at low health; a player saved by a
   totem of undying is swapped; fall damage after a swap is not prevented; mob spot unchecked by default.
+- Review fixes: also with `safeMobSpotCheck` off, a mob is never swapped into blocks (an iron golem into
+  the player's narrow hole) and the player never into blocks at the mob's spot: such a mob is skipped
+  and another one nearby is tried (up to 16), as with the check on. The death gametests now show that a
+  lethal hit is never even noted. Design and README name all mob exclusions (dead mobs, own mount) and
+  that a falling player swapped onto the ground takes the fall damage gathered so far.

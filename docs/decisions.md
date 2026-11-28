@@ -454,7 +454,8 @@ themselves (`workflow_call`, artifacts, release job) — they can only run on Gi
   the key gets it added on the next load, like any missing key). Off: the mob fallback takes one random
   eligible mob (`MobPicker.inRandomOrder` with limit 1) and swaps exactly like two players
   (`EntitySwapper.swap(a, b, keepFacing)`). On: the step 2 behaviour (`planWithMob`, up to 16 random mobs,
-  refuse unsafe spots).
+  refuse unsafe spots). (Changed by the step 4 review fixes below: off also refuses a mob when either
+  would be stuck in blocks, and then tries the next one.)
 - **Kept even when off:** the "inside blocks" handling (target pose, then the nearest free spot from
   `SafeSpotSearch`). That is not a check of the mob's spot but the design's "no suffocation from the swap
   itself", the same as for two players; and now that `in_wall` is no longer ignored, a player put inside
@@ -491,3 +492,59 @@ themselves (`workflow_call`, artifacts, release job) — they can only run on Gi
 26.3: all five builds pass, unit tests and all 40 gametests on each. All APIs used by the new tests (`DamageSources.fellOutOfWorld/cactus/onFire/
 mobAttack`, `LivingEntity.causeFallDamage(double, float, DamageSource)`, `Items.TOTEM_OF_UNDYING`) were
 checked with `javap` in the 26.1.2, 26.2 and 26.3 jars and are the same.
+
+## Step 4 review fixes
+
+The review was saved as `.opus/runs/3f5e445fa505d1056545bc752df6fc71114ea31d.md`, not as `rev_4.md`
+(`.opus/step4.sh` calls `review rev_4 "$B"` with the arguments swapped, so the base commit became the
+file name; the reviewer reviewed `3f5e445..83fe1b8`, which is step 4). Its findings are handled as
+follows.
+
+### No mob is swapped into blocks, also with `safeMobSpotCheck` off (MAJOR 1, MAJOR 2)
+- **Problem:** with the check off, a mob swap went through `EntitySwapper.swap(a, b)`, whose last resort
+  is "the target as is". Players have the same size, so for them that practically never happens; a mob
+  can be much bigger: an iron golem swapped into a player's 1x2 hole was put into the stone and
+  suffocated. That breaks the design's "no suffocation from the swap itself"; the step 4 entry above
+  ("Kept even when off") claimed the inside-blocks handling was kept, but only the search was, not the
+  refusal.
+- **What:** every mob swap is planned now (`EntitySwapper.planWithMob(player, mob, checkSpot)`):
+  `safeSpot(..., strict = true)` for both, so null if either fits nowhere near its target. Only with
+  `checkSpot` (`safeMobSpotCheck`) are the hazards (lava, fire, the void, water over the head) checked
+  as well. `SwapService` tries up to `MAX_MOB_TRIES` (16) eligible mobs in random order in both modes and
+  takes the first that fits; if none does, nothing happens (logged with `logging`).
+- **Why this is not "the spot check" the owner turned off:** being put inside blocks is damage caused by
+  the swap itself, not a danger of the mob's spot (lava, void and water stay the player's problem). The
+  owner asked to stop refusing mobs because their spot is dangerous for the player.
+- **Alternative:** take one random mob and do nothing if it does not fit. Rejected: with one big mob
+  next to many small ones, the swap would fail at random although a fitting mob is there.
+- **Gametests:** `noMobSwapWhenTheMobWouldBeStuckInBlocks` (default settings) and
+  `...WithTheCheck` share one scenario: the golem is never swapped into the stone; once a cow that fits
+  is added, the cow is taken and the golem stays. 41 gametests now.
+
+### Death gametests check the rule in `onDamaged` (minor 1)
+- `assertLethalDoesNotSwap` brings the dead player back to full health before `processPending`. That one
+  also skips dead players, so without this the tests passed even with the death check removed from
+  `onDamaged`; now a lethal hit that was noted would be swapped and the test fails.
+- **Alternative:** a test-only getter for `pending`. Rejected: one more test hook in production code,
+  when the behaviour can be seen from outside.
+
+### Fall damage "from the swap" (minor 3), design exclusions (minor 4), wrapping (minors 5, 6)
+- The `EntitySwapper` javadoc, `docs/design.md` and the README now say that fall damage is the one
+  exception to "no damage from the swap itself": a falling player swapped onto the ground takes the fall
+  gathered so far (the owner asked for no fall protection, so this is intended).
+- `docs/design.md` names the other exclusions of the mob fallback (dead mobs, the player's own mount).
+- README lines and the `planWithMob` javadoc were rewrapped.
+
+### Not changed: a test that no `ALLOW_DAMAGE` handler exists (minor 2)
+- The reviewer suggested checking that the mod registers no `ALLOW_DAMAGE` handler, so a re-added fall
+  protection would be caught. Not done:
+  - Fabric's `Event` has no public way to list its listeners, so this could only be a text search in
+    `DamagePlayerSwap.java`. That proves little (a protection could just as well live in a mixin or in
+    `AFTER_DAMAGE`) and breaks on harmless refactors.
+  - What the design requires is the behaviour, and that is tested: `swapsTwoPlayersKeepingFacing` and
+    `fallDamageAfterASwapIsNotPrevented` check that the swap keeps the fall distance and that the landing
+    hurts through vanilla `causeFallDamage`. A protection that resets the fall distance in the swap (as
+    `FallProtection` did) fails them.
+  - A protection that cancels damage in an event could only be caught by a test that goes through the
+    mod's real registration, but the gametests use their own `SwapService` on purpose (tests run side by
+    side in one level). That gap stays, rather than a brittle source scan.

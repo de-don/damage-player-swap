@@ -13,16 +13,20 @@ A small Fabric mod (Minecraft 26.1 - 26.3, Java 25), server-side. Vanilla client
 - **Mob fallback** (what makes it work in single player): if no other player is eligible, swap with a
   random living non-player entity within `mobSearchRadius` blocks in the same dimension. The mob goes to
   the player's position, the player to the mob's position. Bosses and other entities in the entity type
-  tag `damageplayerswap:never_swap` are never picked; that is the only exclusion by default. The mob's
-  spot is not checked for safety by default (`safeMobSpotCheck` false): lava, void, water are the
-  player's problem, like at another player's spot. With `safeMobSpotCheck` true, only a mob whose spot is
-  safe for the player (no lava/fire/harmful blocks in or under it, no fall into lava or the void, eyes
-  not under water, neither stuck in blocks) is picked.
+  tag `damageplayerswap:never_swap` are never picked; besides that, only dead mobs and the player's own
+  mount (or anything riding along with the player) are left out. The mob's spot is not checked for
+  safety by default (`safeMobSpotCheck` false): lava, void, water are the player's problem, like at
+  another player's spot. A mob is skipped (another one is tried) only if the player or the mob would be
+  stuck inside blocks with no free spot nearby (see "No suffocation" below). With `safeMobSpotCheck`
+  true, only a mob whose spot is also safe for the player (no lava/fire/harmful blocks in or under it, no
+  fall into lava or the void, eyes not under water) is picked.
 - After a swap: reset velocity of both, dismount both (a passenger/vehicle swap would break), keep each
   one's own facing (yaw/pitch) unless the setting says otherwise. Fall distance is **not** reset and
-  there is no fall protection: fall damage after a swap happens as usual (vanilla rules). No suffocation
-  from the swap itself: use the same position the other one stood on (in their pose), and only if that is
-  inside a solid block for this entity, put it on the nearest free spot.
+  there is no fall protection: fall damage after a swap happens as usual (vanilla rules), also when a
+  falling player is swapped onto the ground (the fall distance gathered before the swap counts). Apart
+  from that, no damage from the swap itself, in particular no suffocation: use the same position the
+  other one stood on (in their pose), and only if that is inside a solid block for this entity, put it on
+  the nearest free spot; a mob that fits on no free spot nearby is not swapped with.
 - Teleports must not retrigger a swap (no recursion).
 
 ## Settings (config/damageplayerswap.json, `/dps reload`)

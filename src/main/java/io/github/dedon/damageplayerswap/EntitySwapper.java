@@ -22,15 +22,17 @@ import java.util.Set;
  * swap hurts as usual), nobody keeps riding or carrying anything, and each keeps its own view direction
  * ({@code keepFacing}) or takes the other's.
  *
- * <p>No damage may come from the swap itself: the target is where the other one stood, but the two
- * may differ in size (or the other was crouching or crawling through a gap), so the pose is adapted, and
- * if the target would put this entity inside blocks in any pose, the nearest free spot from
- * {@link SafeSpotSearch} is used instead. Fall damage after landing is not prevented (vanilla rules).
+ * <p>No damage may come from the swap itself, except fall damage: the target is where the other one
+ * stood, but the two may differ in size (or the other was crouching or crawling through a gap), so the
+ * pose is adapted, and if the target would put this entity inside blocks in any pose, the nearest free
+ * spot from {@link SafeSpotSearch} is used instead. Fall damage is not prevented: the fall distance is
+ * kept, so an entity that was falling lands hurt on the other's spot, also when that spot is on the
+ * ground (vanilla rules, the owner's choice).
  *
- * <p>Two players, and by default a player and a mob, are always swapped this way. Only with the setting
- * {@code safeMobSpotCheck} a swap with a mob is {@link #planWithMob planned} first and refused if the mob's
- * spot is not safe for the player, or if either of them would be stuck inside blocks; the caller then
- * tries another mob.
+ * <p>Two players are always swapped this way. A swap with a mob is {@link #planWithMob planned} first and
+ * refused if either of them would be stuck inside blocks, and (only with the setting
+ * {@code safeMobSpotCheck}) if the mob's spot is not safe for the player; the caller then tries another
+ * mob.
  */
 final class EntitySwapper {
 	/** Where an entity was right before the swap. */
@@ -54,7 +56,10 @@ final class EntitySwapper {
 	private EntitySwapper() {
 	}
 
-	/** Swaps {@code a} and {@code b}. Returns false (and leaves both where they were) if a teleport failed. */
+	/**
+	 * Swaps two players {@code a} and {@code b}. Returns false (and leaves both where they were) if a
+	 * teleport failed.
+	 */
 	static boolean swap(Entity a, Entity b, boolean keepFacing) {
 		Spot spotA = Spot.of(a);
 		Spot spotB = Spot.of(b);
@@ -76,18 +81,22 @@ final class EntitySwapper {
 	}
 
 	/**
-	 * {@code safeMobSpotCheck} only. Plans the swap of a damaged player with a mob, changing nothing. Null
-	 * if it is not safe: the player
-	 * would be inside blocks, in or above lava, fire or another harmful block (also further down, where a
-	 * fall from the mob's spot would end), above the void, or with the eyes under water; or the mob would be
-	 * inside blocks at the player's spot. A mob at the player's spot is not checked for hazards: the player
-	 * was just hurt there, and passing that on is what the mod does.
+	 * Plans the swap of a damaged player with a mob, changing nothing. Null if the player would be inside
+	 * blocks at the mob's spot, or the mob at the player's spot, in every pose and on every nearby fallback
+	 * spot: unlike two players (same size), a mob can be much bigger than the gap the player stood in, and
+	 * the mob fallback then tries another mob instead of suffocating this one. That is always checked
+	 * ("no suffocation from the swap itself").
+	 *
+	 * <p>With {@code checkSpot} ({@code safeMobSpotCheck}) also null if the mob's spot is not safe for the
+	 * player: in or above lava, fire or another harmful block (also further down, where a fall from the
+	 * mob's spot would end), above the void, or with the eyes under water. A mob at the player's spot is
+	 * never checked for hazards: the player was just hurt there, and passing that on is what the mod does.
 	 */
-	static Plan planWithMob(Player player, Entity mob) {
+	static Plan planWithMob(Player player, Entity mob, boolean checkSpot) {
 		Spot spotP = Spot.of(player);
 		Spot spotM = Spot.of(mob);
 		Target targetP = safeSpot(player, mob, spotM.level(), spotM.pos(), true);
-		if (targetP == null || !safeForPlayer(spotM.level(), targetP)) {
+		if (targetP == null || (checkSpot && !safeForPlayer(spotM.level(), targetP))) {
 			return null;
 		}
 		Target targetM = safeSpot(mob, player, spotP.level(), spotP.pos(), true);
@@ -150,8 +159,8 @@ final class EntitySwapper {
 	 * then (players only) crouching, then crawling: the partner stood, crouched or crawled exactly there.
 	 * Only if the target is inside blocks in every pose (the two differ in size), the nearest free spot
 	 * from {@link SafeSpotSearch} that has no lava, fire or other harmful block in or under it. If there is
-	 * none: null when {@code strict}, else the target as is (last resort for two players, who have the same
-	 * size, so it practically never happens).
+	 * none: null when {@code strict} (every mob swap), else the target as is (last resort for two players,
+	 * who have the same size, so it practically never happens).
 	 */
 	private static Target safeSpot(Entity e, Entity partner, ServerLevel level, Vec3 target, boolean strict) {
 		List<Pose> poses = e instanceof Player ? PLAYER_POSES : List.of(e.getPose());

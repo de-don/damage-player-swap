@@ -28,11 +28,13 @@ else. In single player, put it into your own `mods` folder (the integrated serve
 - Taking damage swaps you with a random other player who is alive and not a spectator.
 - No swap if the hit killed you, whatever killed you (a totem of undying counts as surviving: you are
   swapped).
-- Both keep their own view direction (`keepFacing`), velocity is reset, nobody keeps riding anything. You take the other player's spot crouching or crawling if they were crouching or
-  crawling there; only if it would put you inside blocks are you moved to the nearest free spot without
-  lava, fire or other harmful blocks.
+- Both keep their own view direction (`keepFacing`), velocity is reset, nobody keeps riding anything.
+  You take the other player's spot crouching or crawling if they were crouching or crawling there; only
+  if it would put you inside blocks are you moved to the nearest free spot without lava, fire or other
+  harmful blocks.
 - Fall damage is not prevented: your fall distance is kept through the swap, and if the other player
-  was in the air (flying, gliding, jumping), you fall from there and the landing hurts as usual.
+  was in the air (flying, gliding, jumping), you fall from there and the landing hurts as usual. If you
+  were falling and the other one stood on the ground, the fall you had gathered hurts right there.
 - Every kind of damage swaps (fire, cactus, drowning, suffocation, ...) except falling out of the world
   into the void (see `ignoredDamageTypes`).
 - A player can cause at most one swap per `cooldownTicks`, and takes part in at most one swap per tick.
@@ -41,10 +43,11 @@ else. In single player, put it into your own `mods` folder (the integrated serve
   its spot. Never picked: bosses and other entity types in the tag `#damageplayerswap:never_swap`
   (ender dragon, wither, armor stand, mannequin; a datapack can add more), your own mount, dead mobs.
   The mob's spot is not checked: a strider on lava or a squid in deep water is a partner like any
-  other. With `safeMobSpotCheck` on, only a mob whose spot is safe for you is picked: not in, on or above
-  lava, fire or other harmful blocks, not above the void, not with your head under water, and with room
-  for both of you; if no mob nearby is safe, nothing happens. Tamed, named and leashed mobs can be picked (a leash breaks when its
-  mob is moved away).
+  other. Only a mob that would be stuck in blocks at your spot (an iron golem when you stand in a narrow
+  hole), or at whose spot you would be, is skipped for another one. With `safeMobSpotCheck` on, only a
+  mob whose spot is also safe for you is picked: not in, on or above lava, fire or other harmful blocks,
+  not above the void, not with your head under water. If no mob nearby fits, nothing happens. Tamed,
+  named and leashed mobs can be picked (a leash breaks when its mob is moved away).
 - Chat messages tell the swapped players what happened (`chatMessages`); every swap is logged (`logging`).
   Texts are in English and Russian; players with a vanilla client see English.
 

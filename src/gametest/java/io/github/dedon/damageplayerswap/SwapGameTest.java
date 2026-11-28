@@ -257,13 +257,17 @@ public class SwapGameTest {
 
 	/**
 	 * A lethal hit of {@code source} through the real {@code hurtServer} (so through AFTER_DAMAGE): the player
-	 * dies, and nobody is swapped or moved.
+	 * dies, and nobody is swapped or moved. The player is brought back to life before the end of the tick:
+	 * {@code processPending} skips dead players too, so only this shows that the hit was never noted
+	 * ({@code onDamaged}'s death rule).
 	 */
 	private static void assertLethalDoesNotSwap(Setup s, ServerPlayer a, ServerPlayer b, Runnable hit, String what) {
 		Vec3 posA = a.position();
 		Vec3 posB = b.position();
 		hit.run();
 		s.helper.assertTrue(a.isDeadOrDying(), what + " should have killed a");
+		a.setHealth(a.getMaxHealth());
+		s.helper.assertTrue(!a.isDeadOrDying() && !a.isRemoved(), "a could not be brought back for the check");
 		s.helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "a player killed by " + what + " was swapped");
 		s.helper.assertTrue(!s.service.hasCooldownEntry(a.getUUID()), "a lethal " + what + " was counted");
 		assertAt(s.helper, a, posA, "a");
@@ -781,11 +785,13 @@ public class SwapGameTest {
 		s.finish();
 	}
 
-	@GameTest
-	public void noMobSwapWhenTheMobWouldBeStuckInBlocksWithTheCheck(GameTestHelper helper) {
+	/**
+	 * The player in a 1x2 hole in a block of stone, an iron golem nearby: the golem fits nowhere near the hole,
+	 * so it is never swapped in (it would suffocate). Then a cow, which fits into the hole, is taken instead.
+	 */
+	private static void assertNoMobIsSwappedIntoBlocks(GameTestHelper helper, SwapConfig config) {
 		Setup s = new Setup(helper);
-		s.config(checkedMobs());
-		// The player in a 1x2 hole in a block of stone: an iron golem fits nowhere near it.
+		s.config(config);
 		for (int x = 1; x <= 5; x++) {
 			for (int y = 1; y <= 6; y++) {
 				for (int z = 1; z <= 5; z++) {
@@ -800,7 +806,28 @@ public class SwapGameTest {
 		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "the golem was swapped into the stone");
 		assertAt(helper, a, posA, "a");
 		assertAt(helper, golem, posGolem, "the golem");
+
+		// With a mob that fits, the golem is skipped and that one is taken (whatever the random order).
+		LivingEntity cow = s.mob("cow", 7.5, 2, 3.5);
+		Vec3 posCow = cow.position();
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == cow, "expected the swap with the cow, got " + swaps);
+		assertAt(helper, a, posCow, "a");
+		assertAt(helper, cow, posA, "the cow");
+		assertAt(helper, golem, posGolem, "the golem");
 		s.finish();
+	}
+
+	@GameTest
+	public void noMobSwapWhenTheMobWouldBeStuckInBlocks(GameTestHelper helper) {
+		// The default (safeMobSpotCheck off): the mob's spot is not checked, but nobody is put inside blocks.
+		helper.assertTrue(!SwapConfig.DEFAULTS.safeMobSpotCheck(), "safeMobSpotCheck should be off by default");
+		assertNoMobIsSwappedIntoBlocks(helper, mobs(true, 16, false));
+	}
+
+	@GameTest
+	public void noMobSwapWhenTheMobWouldBeStuckInBlocksWithTheCheck(GameTestHelper helper) {
+		assertNoMobIsSwappedIntoBlocks(helper, checkedMobs());
 	}
 
 	@GameTest
