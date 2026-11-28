@@ -10,5 +10,12 @@
   pose is set only after both teleports went through; fallback spots avoid lava, fire and harmful blocks;
   `minecraft:wither` added to the default ignored tag; a pause ends when the server stops; the config
   rewrite keeps unknown keys, own `_` comments and wrongly typed values as written.
+- Mob fallback: with no eligible player, swap with a random living mob within `mobSearchRadius` in the
+  same dimension; entity type tag `damageplayerswap:never_swap` (ender dragon, wither, armor stand,
+  mannequin); the mob is fall protected too.
+- Commands `/dps status|pause|resume|reload` (alias of `/damageplayerswap`, permission level 2); pause is
+  not saved; a reload of a broken file keeps the current settings.
+- Chat messages for swaps (`chatMessages`), translatable with English fallback, `en_us` and `ru_ru`.
+- Mob swaps are logged with the mob's type (`logging`).
 - Config file `config/damageplayerswap.json` with `configVersion`, normalized on load; a broken file
   keeps the defaults and is reported loudly in the log.

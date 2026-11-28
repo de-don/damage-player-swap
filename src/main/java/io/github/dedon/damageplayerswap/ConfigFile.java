@@ -48,7 +48,7 @@ final class ConfigFile {
 			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds drowning, starving, freezing, suffocation in a wall, cramming, the void, the world border, /kill, burning (on_fire), the wither effect and drying out; a datapack can change it. Use [] to let every damage type cause swaps.",
 			"cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown.",
 			"sameDimensionOnly", "Only swap with players in the same dimension.",
-			"mobFallback", "When no other player can be swapped with, swap with a random nearby mob instead (makes the mod work in single player).",
+			"mobFallback", "When no other player can be swapped with, swap with a random living mob within mobSearchRadius blocks in the same dimension instead (makes the mod work in single player). Entity types in the tag #damageplayerswap:never_swap (the ender dragon, the wither, armor stands, mannequins; a datapack can change it) are never picked.",
 			"mobSearchRadius", "How far to look for a mob for the mob fallback, in blocks (" + SwapConfig.MIN_MOB_SEARCH_RADIUS + ".." + SwapConfig.MAX_MOB_SEARCH_RADIUS + ").",
 			"keepFacing", "Each swapped entity keeps looking where it looked. false = each takes over the other's view direction.",
 			"chatMessages", "Tell the swapped players what happened.",
@@ -216,7 +216,7 @@ final class ConfigFile {
 	 */
 	static String render(SwapConfig config, JsonObject original, Set<String> rejected) {
 		JsonObject out = new JsonObject();
-		out.addProperty("_help", "Damage Player Swap config. Read when the game (single player) or the server starts.");
+		out.addProperty("_help", "Damage Player Swap config. Read when the game (single player) or the server starts, and by /dps reload (operators).");
 		out.addProperty("configVersion", CONFIG_VERSION);
 		add(out, "enabled", new JsonPrimitive(config.enabled()));
 		JsonArray ignored = new JsonArray();

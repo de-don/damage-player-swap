@@ -194,3 +194,87 @@ behaviour: swapping inside packet handling is what "Swaps at the end of the tick
 - The review saw "14 required tests" for 13 methods. The fresh run reports 20 for 19 `@GameTest`
   methods, so the difference is a constant one test that is not from `SwapGameTest` (the log does not
   name the tests, so its source was not identified). All pass; none of ours is missing.
+
+## Step 2: mobs and commands
+
+### Mob fallback: when it applies
+- **What:** a damaged player swaps with a mob only when `PartnerPicker` finds no eligible player. That
+  includes "every other player was already swapped this tick" (three players in one explosion: two swap,
+  the third takes a mob) and "the other players are in other dimensions" with `sameDimensionOnly`.
+- **Why:** the design's rule is "if no other player is eligible", and eligibility already includes both
+  cases. A player is never skipped in favour of a mob while a player partner exists.
+
+### Which entities are mobs (`MobPicker`, pure, unit-tested)
+- **What:** loaded `LivingEntity`s that are not a `Player` (so neither real nor Fabric fake players), in
+  the damaged player's own level, at most `mobSearchRadius` blocks away (a sphere: the entity lookup uses a
+  box, `MobPicker` cuts it to the distance), alive (`isAlive() && !isDeadOrDying()`), not of a type in
+  `#damageplayerswap:never_swap`, not swapped already this tick, and not riding together with the player
+  (same root vehicle: its own horse, a parrot-like passenger). Uniform choice, like the partner choice.
+- **Why "not riding together":** the swap dismounts both first, so swapping with one's own horse is a
+  plain dismount with the positions barely changed. Not in the design text; it is the "no pointless swap"
+  reading of it. Alternative: allow it (looks like a bug to the player).
+- Not excluded on purpose: tamed, leashed, named or persistent mobs, villagers, and fish (a fish swapped
+  onto land dries out; that is a mob, the player takes no damage). The design names only the tag as the
+  exclusion mechanism, and the tag can be extended by a datapack.
+- Only loaded entities are seen (`Level.getEntities`); nothing is loaded for the search.
+
+### `#damageplayerswap:never_swap`
+`minecraft:ender_dragon`, `minecraft:wither` (the two vanilla bosses), `minecraft:armor_stand` and
+`minecraft:mannequin` (living entities that are not creatures: "exclude the non-living"). All four ids
+exist in 26.1, 26.1.2, 26.2 (`EntityTypeIds`) and 26.3 (checked with javap). Non-living entities (boats,
+minecarts, items, the dragon's parts) are not `LivingEntity`s and never seen at all. Not in the tag:
+`elder_guardian` and `warden` (strong mobs, but not bosses with a boss bar; swapping with them is the fun).
+The tag is checked with `BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(type).is(tag)` (same in 26.1-26.3;
+`EntityType` has no `is(TagKey)`; `builtInRegistryHolder()` would work too but compiles with a
+deprecation warning).
+
+### Mob swap details
+- Same swap code as for two players (`EntitySwapper`): the mob goes to the player's spot, the player to
+  the mob's, both in the same call. A mob of another size gets the existing safe-spot handling (its own
+  pose only; poses are only adapted for players).
+- The mob is fall protected like a player (cancelled next fall damage until it is settled). The swap may
+  put it where the player was flying. `SwapService` keeps the protected mob objects; a mob that went
+  through a portal is a new object, the old one counts as gone.
+- The damaged player's cooldown is used up as for a player swap.
+- Chat (`chatMessages`): only the damaged player is told (`swap.mob`), with the mob's display name.
+
+### Gametests and the mob search
+Gametests run side by side in one level, so a test's mob search would see other tests' mobs. Each test's
+service gets a mob filter (`SwapService.setMobFilter`, test-only seam) that admits only that test's own
+mobs; the real `Level.getEntities` lookup, radius and tag check still run. Test mobs have no AI and no
+gravity so they stay where they were put.
+
+### Commands: `/damageplayerswap`, alias `/dps`
+- **What:** `status`, `pause`, `resume`, `reload`; the whole command requires permission level 2
+  (`Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)`, same in 26.1-26.3), so non-operators don't even
+  see it. The alias is a brigadier redirect, as in damageblockswap.
+- **Why the long name too:** the same pattern as the sister mod (`/damageblockswap` + `/dbs`); the short
+  name is the one documented. Alternative: only `/dps` (a clash with another mod's `/dps` would leave no
+  way to reach ours).
+- `pause` is in memory only and ends when the server stops (step 1 review fix). Pause/resume/reload
+  replies are broadcast to operators and the log like vanilla admin commands; `status` is not.
+- `reload` keeps the current settings when the file is not valid JSON (at startup the same file means
+  defaults): switching a running game to defaults because of a typo would be a surprise. Per-key problems
+  (wrong type, unknown damage type ids) are applied as at startup and counted in the reply; the details
+  are in the log.
+- Return values for `/execute store`: `status` 1 when swaps can happen now, `pause`/`resume` 0 when
+  nothing changed, `reload` 0 when the file was rejected.
+- `DpsCommand.Target` bundles the service, the config and the reload function, so a gametest can run the
+  real command tree against its own service (running `/dps resume` on the real dispatcher would unpause
+  the mod's own service, which the other gametests need paused).
+
+### Messages
+All texts go through `Component.translatableWithFallback` (`Messages`), with `en_us.json` and
+`ru_ru.json`. The mod is server-side, so a vanilla client shows the English fallback. `MessagesTest`
+checks that the fallbacks equal `en_us.json`, that no key is unused and that `ru_ru.json` has the same
+keys and argument counts. The Russian partner message is in the present tense ("%s получает урон, и вы
+меняетесь местами") so it needs no grammatical gender.
+
+### Logging (`logging`)
+Every swap is logged with names, dimensions and positions; mob swaps with the mob's name and type id.
+Config warnings, reload results and failed swaps are logged regardless of the setting (they are not
+swaps, and an admin needs them).
+
+### Version check
+Compiled (main, test, gametest) against 26.2 and 26.3, and the gametests were run on 26.3 with the
+`fabric.mod.json` version range loosened for that run only (the range itself is step 3).

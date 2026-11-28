@@ -1,0 +1,22 @@
+{
+	"damageplayerswap.swap.player": "Вы получили урон и поменялись местами с %s.",
+	"damageplayerswap.swap.partner": "%s получает урон, и вы меняетесь местами.",
+	"damageplayerswap.swap.mob": "Вы получили урон и поменялись местами с %s (других игроков для обмена нет).",
+
+	"damageplayerswap.command.status.on": "Обмен при уроне: включён.",
+	"damageplayerswap.command.status.disabled": "Обмен при уроне: выключен (\"enabled\": false в конфиге).",
+	"damageplayerswap.command.status.paused": "Обмен при уроне: НА ПАУЗЕ до /dps resume или остановки сервера.",
+	"damageplayerswap.command.status.players": "Игроков, с которыми можно поменяться: %s из %s в сети. Перезарядка: %s тиков на игрока.",
+	"damageplayerswap.command.status.same_dimension": "Игроки меняются местами только в пределах одного измерения.",
+	"damageplayerswap.command.status.mobs_on": "Обмен с мобами: включён, мобы в радиусе %s блоков.",
+	"damageplayerswap.command.status.mobs_off": "Обмен с мобами: выключен.",
+
+	"damageplayerswap.command.pause.done": "Обмен при уроне приостановлен (до /dps resume или остановки сервера).",
+	"damageplayerswap.command.pause.already": "Уже на паузе.",
+	"damageplayerswap.command.resume.done": "Обмен при уроне возобновлён.",
+	"damageplayerswap.command.resume.already": "Пауза не включена.",
+
+	"damageplayerswap.command.reload.done": "Конфиг перезагружен.",
+	"damageplayerswap.command.reload.warnings": "Конфиг перезагружен, предупреждений: %s; подробности в логе сервера.",
+	"damageplayerswap.command.reload.failed": "Конфиг НЕ перезагружен, текущие настройки сохранены: %s"
+}

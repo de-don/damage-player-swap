@@ -1,0 +1,22 @@
+{
+	"damageplayerswap.swap.player": "You took damage and swapped places with %s.",
+	"damageplayerswap.swap.partner": "%s took damage and swapped places with you.",
+	"damageplayerswap.swap.mob": "You took damage and swapped places with %s (no other player to swap with).",
+
+	"damageplayerswap.command.status.on": "Swapping on damage: on.",
+	"damageplayerswap.command.status.disabled": "Swapping on damage: off (\"enabled\": false in the config).",
+	"damageplayerswap.command.status.paused": "Swapping on damage: PAUSED until /dps resume or the server stops.",
+	"damageplayerswap.command.status.players": "Players who can be swapped: %s of %s online. Cooldown: %s ticks per player.",
+	"damageplayerswap.command.status.same_dimension": "Only players in the same dimension are swapped with each other.",
+	"damageplayerswap.command.status.mobs_on": "Mob fallback: on, mobs within %s blocks.",
+	"damageplayerswap.command.status.mobs_off": "Mob fallback: off.",
+
+	"damageplayerswap.command.pause.done": "Swapping on damage paused (until /dps resume or the server stops).",
+	"damageplayerswap.command.pause.already": "Already paused.",
+	"damageplayerswap.command.resume.done": "Swapping on damage resumed.",
+	"damageplayerswap.command.resume.already": "Not paused.",
+
+	"damageplayerswap.command.reload.done": "Config reloaded.",
+	"damageplayerswap.command.reload.warnings": "Config reloaded with %s warning(s); see the server log.",
+	"damageplayerswap.command.reload.failed": "Config NOT reloaded, the current settings are kept: %s"
+}

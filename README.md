@@ -17,12 +17,27 @@ same tick, dimension included. Work in progress; the full plan is in `docs/desig
   landing after the swap does not hurt.
 - Repeating or administrative damage does not swap (see `ignoredDamageTypes`).
 - A player can cause at most one swap per `cooldownTicks`, and takes part in at most one swap per tick.
+- **Mob fallback** (works in single player): if there is no other player to swap with, you swap with a
+  random living mob within `mobSearchRadius` blocks in your dimension: the mob goes to your spot, you to
+  its spot. Never picked: bosses and other entity types in the tag `#damageplayerswap:never_swap`
+  (ender dragon, wither, armor stand, mannequin; a datapack can add more), your own mount, dead mobs.
+- Chat messages tell the swapped players what happened (`chatMessages`); every swap is logged (`logging`).
+  Texts are in English and Russian; players with a vanilla client see English.
 
-Not yet: the mob fallback (single player), chat messages and the `/dps` commands.
+## Commands
+
+Operators only (permission level 2). `/dps` is short for `/damageplayerswap`.
+
+| command | what it does |
+|---|---|
+| `/dps status` | on / off / paused, how many players can be swapped, cooldown, mob fallback |
+| `/dps pause` | stop swapping until `/dps resume` or until the server stops (not saved) |
+| `/dps resume` | swap again |
+| `/dps reload` | read the config file again; a file that is not valid JSON keeps the current settings |
 
 ## Config
 
-`config/damageplayerswap.json`, created on first start. Unknown or wrong values are reported in the log
+`config/damageplayerswap.json`, created on first start, re-read by `/dps reload`. Unknown or wrong values are reported in the log
 and fall back to their defaults; a file that is not valid JSON is left untouched and all defaults are used
 (with a big error in the log).
 
@@ -32,10 +47,10 @@ and fall back to their defaults; a file that is not valid JSON is left untouched
 | `ignoredDamageTypes` | `["#damageplayerswap:ignored"]` | damage type ids or `#tags` that do NOT cause a swap. `[]` = every damage swaps |
 | `cooldownTicks` | `20` | min ticks between two swaps caused by the same player; `0` = no cooldown |
 | `sameDimensionOnly` | `false` | only swap with players in the same dimension |
-| `mobFallback` | `true` | (not used yet) swap with a nearby mob when no player is eligible |
-| `mobSearchRadius` | `64` | (not used yet) blocks, 1..256 |
-| `keepFacing` | `true` | each player keeps their own yaw/pitch |
-| `chatMessages` | `true` | (not used yet) tell the players what happened |
+| `mobFallback` | `true` | swap with a random nearby mob when no player is eligible |
+| `mobSearchRadius` | `64` | blocks, 1..256, for the mob fallback |
+| `keepFacing` | `true` | each player (or mob) keeps their own yaw/pitch |
+| `chatMessages` | `true` | tell the swapped players what happened |
 | `logging` | `true` | log every swap |
 
 The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds: drowning, starving,

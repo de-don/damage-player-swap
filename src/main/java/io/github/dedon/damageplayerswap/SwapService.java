@@ -2,11 +2,22 @@ package io.github.dedon.damageplayerswap;
 
 import net.fabricmc.fabric.api.entity.FakePlayer;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
@@ -33,12 +45,23 @@ import java.util.random.RandomGenerator;
  * packets, which the server handles between two ticks; those are swapped at the end of the next tick
  * (at most 50 ms later), and their cooldown counts from that tick.
  *
- * <p>No recursion: hits that arrive while swaps are being done are ignored, and a player takes part in
- * at most one swap per tick (as the damaged one or as the partner).
+ * <p>No recursion: hits that arrive while swaps are being done are ignored, and a player (or mob) takes
+ * part in at most one swap per tick (as the damaged one or as the partner).
+ *
+ * <p>Mob fallback: a damaged player with no eligible player partner swaps with a random living non-player
+ * entity within {@code mobSearchRadius} blocks in their own level ({@link MobPicker}); entity types in
+ * {@link #NEVER_SWAP} are never picked.
  */
 final class SwapService {
-	/** One done swap, for logging and tests. */
-	record Swap(ServerPlayer player, ServerPlayer partner) {
+	/** Entity types the mob fallback never picks: bosses and living entities that are not creatures. */
+	static final TagKey<EntityType<?>> NEVER_SWAP =
+			TagKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(DamagePlayerSwap.MOD_ID, "never_swap"));
+
+	/** One done swap, for tests. {@code partner} is another player, or a mob for the mob fallback. */
+	record Swap(ServerPlayer player, LivingEntity partner) {
+		boolean withMob() {
+			return !(partner instanceof ServerPlayer);
+		}
 	}
 
 	private final Supplier<SwapConfig> config;
@@ -51,8 +74,12 @@ final class SwapService {
 	private boolean swapping = false;
 	// For /dps pause (a later step) and the gametests; never saved, cleared when the server stops.
 	private boolean paused = false;
-	// Swapped players that may be falling where the partner was in the air.
+	// Swapped players and mobs that may be falling where the partner was in the air.
 	private final FallProtection<UUID> fallProtection = new FallProtection<>();
+	// The protected mobs themselves (players are looked up in the player list).
+	private final Map<UUID, LivingEntity> protectedMobs = new HashMap<>();
+	// Which entities the mob fallback may see at all. Gametests only: tests run side by side in one level.
+	private Predicate<Entity> mobFilter = e -> true;
 	// Called inside the swap (while hits are ignored), after each done swap. Gametests only for now.
 	private Consumer<Swap> swapObserver = swap -> { };
 
@@ -93,12 +120,11 @@ final class SwapService {
 	}
 
 	/**
-	 * Signature of Fabric's {@code AllowDamage}: cancels the fall damage of a player who was swapped into
-	 * the air and has not landed since. The swap itself must not cause damage; the landing would.
+	 * Signature of Fabric's {@code AllowDamage}: cancels the fall damage of a player or mob that was swapped
+	 * into the air and has not landed since. The swap itself must not cause damage; the landing would.
 	 */
 	boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
-		if (entity instanceof ServerPlayer player && source.is(DamageTypeTags.IS_FALL)
-				&& fallProtection.consumeFall(player.getUUID())) {
+		if (!fallProtection.isEmpty() && source.is(DamageTypeTags.IS_FALL) && fallProtection.consumeFall(entity.getUUID())) {
 			return false;
 		}
 		return true;
@@ -120,15 +146,17 @@ final class SwapService {
 			online.put(p.getUUID(), p);
 		}
 		fallProtection.update(server.getTickCount(), id -> {
-			ServerPlayer p = online.get(id);
-			if (p == null || p.isRemoved() || p.isDeadOrDying() || p.isSpectator()) {
+			LivingEntity e = online.containsKey(id) ? online.get(id) : protectedMobs.get(id);
+			// A mob that changed dimension (portal) is a new entity; the old one is removed.
+			if (e == null || e.isRemoved() || e.isDeadOrDying() || e.isSpectator()) {
 				return FallProtection.State.GONE;
 			}
 			// Everything that ends a fall in vanilla (fall distance is reset or no fall damage follows).
-			boolean settled = p.onGround() || p.isInWater() || p.isInLava() || p.onClimbable() || p.isPassenger()
-					|| p.getAbilities().flying;
+			boolean settled = e.onGround() || e.isInWater() || e.isInLava() || e.onClimbable() || e.isPassenger()
+					|| (e instanceof Player p && p.getAbilities().flying);
 			return settled ? FallProtection.State.SETTLED : FallProtection.State.AIRBORNE;
 		});
+		protectedMobs.keySet().removeIf(id -> !fallProtection.isProtected(id));
 	}
 
 	/** Does the swaps for this tick's hits (from {@link #endTick}). */
@@ -164,26 +192,43 @@ final class SwapService {
 				// Candidates are a snapshot from the start; partners swapped since are excluded by id.
 				Optional<ServerPlayer> partner = PartnerPicker.pick(id, dimension(player), candidates, swappedThisTick,
 						cfg.sameDimensionOnly(), random);
-				if (partner.isEmpty() || partner.get().isRemoved() || partner.get().isDeadOrDying()) {
-					continue; // nobody to swap with (the mob fallback comes in a later step)
+				LivingEntity other;
+				if (partner.isPresent()) {
+					other = partner.get();
+				} else if (cfg.mobFallback()) {
+					// No eligible player (alone, all spectators, all elsewhere with sameDimensionOnly, or all
+					// already swapped this tick): a random mob nearby, in the player's own level.
+					other = pickMob(player, swappedThisTick, cfg.mobSearchRadius());
+				} else {
+					other = null;
 				}
-				ServerPlayer other = partner.get();
+				if (other == null || other.isRemoved() || other.isDeadOrDying()) {
+					continue; // nobody to swap with
+				}
 				String from = describe(player);
 				String to = describe(other);
 				if (!EntitySwapper.swap(player, other, cfg.keepFacing())) {
 					DamagePlayerSwap.LOGGER.warn("Swap of {} and {} failed: a teleport was refused", from, to);
 					continue;
 				}
+				long now = server.getTickCount();
 				swappedThisTick.add(id);
 				swappedThisTick.add(other.getUUID().toString());
-				cooldown.markSwapped(player.getUUID(), server.getTickCount());
-				fallProtection.protect(player.getUUID(), server.getTickCount());
-				fallProtection.protect(other.getUUID(), server.getTickCount());
+				cooldown.markSwapped(player.getUUID(), now);
+				fallProtection.protect(player.getUUID(), now);
+				fallProtection.protect(other.getUUID(), now);
 				Swap swap = new Swap(player, other);
+				if (swap.withMob()) {
+					protectedMobs.put(other.getUUID(), other);
+				}
 				done.add(swap);
 				swapObserver.accept(swap);
 				if (cfg.logging()) {
-					DamagePlayerSwap.LOGGER.info("Swapped {} with {}", from, to);
+					DamagePlayerSwap.LOGGER.info(swap.withMob() ? "Swapped {} with the mob {} (no player to swap with)"
+							: "Swapped {} with {}", from, to);
+				}
+				if (cfg.chatMessages()) {
+					tell(swap);
 				}
 			}
 		} finally {
@@ -192,12 +237,65 @@ final class SwapService {
 		return done;
 	}
 
-	private static String dimension(ServerPlayer p) {
-		return p.level().dimension().identifier().toString();
+	/**
+	 * A random {@link MobPicker eligible} living non-player entity within {@code radius} blocks of the
+	 * player, in the player's level, or null. Only loaded entities are seen.
+	 */
+	private LivingEntity pickMob(ServerPlayer player, Set<String> excluded, int radius) {
+		ServerLevel level = player.level();
+		Vec3 center = player.position();
+		// The box only narrows the lookup to the nearby entity sections; MobPicker cuts it to a sphere.
+		AABB box = new AABB(center, center).inflate(radius);
+		Entity root = player.getRootVehicle();
+		List<MobPicker.Candidate<LivingEntity>> candidates = new ArrayList<>();
+		// Players (including Fabric fake players) are never mobs; other mods' player-like entities that are
+		// not Player subclasses count as mobs.
+		for (LivingEntity e : level.getEntities(EntityTypeTest.forClass(LivingEntity.class), box,
+				e -> !(e instanceof Player) && mobFilter.test(e))) {
+			candidates.add(new MobPicker.Candidate<>(e, e.getUUID().toString(), e.distanceToSqr(center),
+					e.isAlive() && !e.isDeadOrDying(), BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(e.getType()).is(NEVER_SWAP),
+					e.getRootVehicle() == root));
+		}
+		return MobPicker.pick(candidates, excluded, radius, random).orElse(null);
 	}
 
-	private static String describe(ServerPlayer p) {
-		return String.format(Locale.ROOT, "%s (%s %.1f %.1f %.1f)", p.getScoreboardName(), dimension(p), p.getX(), p.getY(), p.getZ());
+	/** {@code chatMessages}: the damaged player, and a player partner, are told what happened. */
+	private static void tell(Swap swap) {
+		if (swap.partner() instanceof ServerPlayer partner) {
+			swap.player().sendSystemMessage(Messages.SWAP_PLAYER.with(partner.getDisplayName()));
+			partner.sendSystemMessage(Messages.SWAP_PARTNER.with(swap.player().getDisplayName()));
+		} else {
+			swap.player().sendSystemMessage(Messages.SWAP_MOB.with(swap.partner().getDisplayName()));
+		}
+	}
+
+	private static String dimension(Entity e) {
+		return e.level().dimension().identifier().toString();
+	}
+
+	private static String describe(Entity e) {
+		String name = e instanceof Player p ? p.getScoreboardName()
+				: e.getName().getString() + " [" + BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()) + "]";
+		return String.format(Locale.ROOT, "%s (%s %.1f %.1f %.1f)", name, dimension(e), e.getX(), e.getY(), e.getZ());
+	}
+
+	/** For {@code /dps status}: players who could be a partner (alive, not spectators) of all online players. */
+	record PlayerCount(int eligible, int online) {
+	}
+
+	PlayerCount countPlayers(MinecraftServer server) {
+		int eligible = 0;
+		int online = 0;
+		for (ServerPlayer p : onlinePlayers.apply(server)) {
+			if (p instanceof FakePlayer) {
+				continue;
+			}
+			online++;
+			if (!p.isDeadOrDying() && !p.isRemoved() && !p.isSpectator()) {
+				eligible++;
+			}
+		}
+		return new PlayerCount(eligible, online);
 	}
 
 	DamageTypeFilter damageTypeFilter() {
@@ -217,6 +315,11 @@ final class SwapService {
 		return fallProtection.isProtected(player);
 	}
 
+	/** Limits what the mob fallback may pick. For gametests: other tests' mobs stand in the same level. */
+	void setMobFilter(Predicate<Entity> filter) {
+		this.mobFilter = filter;
+	}
+
 	/** Called after each swap, while hits are still ignored. For gametests (the "no recursion" test). */
 	void setSwapObserver(Consumer<Swap> observer) {
 		this.swapObserver = observer;
@@ -232,6 +335,7 @@ final class SwapService {
 		cooldown.forget(player);
 		pending.remove(player);
 		fallProtection.forget(player);
+		protectedMobs.remove(player);
 	}
 
 	/** Server start/stop: nothing carries over to the next world. */
@@ -239,6 +343,7 @@ final class SwapService {
 		cooldown.clear();
 		pending.clear();
 		fallProtection.clear();
+		protectedMobs.clear();
 		swapping = false;
 	}
 

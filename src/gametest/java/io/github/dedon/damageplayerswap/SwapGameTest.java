@@ -3,6 +3,10 @@ package io.github.dedon.damageplayerswap;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,6 +18,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -58,11 +64,36 @@ public class SwapGameTest {
 	private static final class Setup {
 		final GameTestHelper helper;
 		final List<ServerPlayer> players = new ArrayList<>();
+		final List<Entity> mobs = new ArrayList<>();
 		final AtomicReference<SwapConfig> config = new AtomicReference<>(SwapConfig.DEFAULTS);
 		final SwapService service = new SwapService(config::get, server -> players, new Random(7));
 
 		Setup(GameTestHelper helper) {
 			this.helper = helper;
+			// The mob fallback searches the real level, where other tests run side by side: only this
+			// test's own mobs count.
+			service.setMobFilter(mobs::contains);
+		}
+
+		/** A mob of vanilla type {@code id} at a test-relative position, without AI or gravity, so it stays. */
+		LivingEntity mob(String id, double x, double y, double z) {
+			Entity e = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(id))
+					.create(level(), EntitySpawnReason.COMMAND);
+			helper.assertTrue(e instanceof LivingEntity, id + " is not a living entity");
+			if (e instanceof Mob m) {
+				m.setNoAi(true);
+			}
+			e.setNoGravity(true);
+			BlockPos feet = BlockPos.containing(x, y, z);
+			helper.setBlock(feet, Blocks.AIR);
+			helper.setBlock(feet.above(), Blocks.AIR);
+			Vec3 pos = helper.absoluteVec(new Vec3(x, y, z));
+			e.snapTo(pos.x, pos.y, pos.z, 0, 0);
+			helper.assertTrue(level().addFreshEntity(e), id + " was not added");
+			mobs.add(e);
+			// Its hits (fall protection) go to this test's service too.
+			ROUTES.put(e.getUUID(), service);
+			return (LivingEntity) e;
 		}
 
 		ServerLevel level() {
@@ -115,6 +146,10 @@ public class SwapGameTest {
 		}
 
 		void finish() {
+			for (Entity e : mobs) {
+				ROUTES.remove(e.getUUID());
+				e.discard();
+			}
 			for (ServerPlayer p : players) {
 				ROUTES.remove(p.getUUID());
 				server().getPlayerList().remove(p);
@@ -127,6 +162,12 @@ public class SwapGameTest {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return new SwapConfig(true, ignored, cooldown, sameDimensionOnly, d.mobFallback(), d.mobSearchRadius(),
 				keepFacing, d.chatMessages(), false);
+	}
+
+	private static SwapConfig mobs(boolean mobFallback, int radius, boolean sameDimensionOnly) {
+		SwapConfig d = SwapConfig.DEFAULTS;
+		return new SwapConfig(true, d.ignoredDamageTypes(), 0, sameDimensionOnly, mobFallback, radius,
+				d.keepFacing(), true, true);
 	}
 
 	private static void assertAt(GameTestHelper h, Entity e, Vec3 expected, String what) {
@@ -447,6 +488,206 @@ public class SwapGameTest {
 		helper.assertTrue(s.service.isPaused(), "a server start must not end a pause");
 		s.service.stopped();
 		helper.assertTrue(!s.service.isPaused(), "the pause survived the server stop");
+		s.finish();
+	}
+
+	// --- Mob fallback --------------------------------------------------------------------------------
+
+	@GameTest
+	public void aloneSwapsWithANearbyMob(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 10, 5);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		Vec3 posA = a.position();
+		Vec3 posCow = cow.position();
+		float cowYaw = cow.getYRot();
+
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).withMob() && swaps.get(0).partner() == cow,
+				"expected one swap with the cow, got " + swaps);
+		assertAt(helper, a, posCow, "a");
+		assertAt(helper, cow, posA, "the cow");
+		helper.assertTrue(a.getYRot() == 10 && a.getXRot() == 5, "a lost its facing");
+		helper.assertTrue(cow.getYRot() == cowYaw, "the cow lost its facing");
+		helper.assertTrue(s.service.hasCooldownEntry(a.getUUID()), "a mob swap must use up the cooldown");
+		helper.assertTrue(s.service.isFallProtected(cow.getUUID()), "the mob is not protected from a fall");
+		s.finish();
+	}
+
+	@GameTest
+	public void mobSwappedIntoTheAirTakesNoFallDamage(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 5, 1.5, 0, 0);
+		helper.setBlock(new BlockPos(1, 4, 1), Blocks.AIR);
+		helper.setBlock(new BlockPos(1, 3, 1), Blocks.AIR);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		float health = cow.getHealth();
+		boolean hurt = cow.hurtServer(s.level(), s.level().damageSources().fall(), 6.0F);
+		helper.assertTrue(!hurt && cow.getHealth() == health, "the mob's landing after the swap hurt");
+		s.finish();
+	}
+
+	@GameTest
+	public void aPlayerPartnerIsPreferredOverMobs(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 1.5, 0, 0);
+		s.mob("cow", 5.5, 2, 5.5);
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == b, "expected a swap with b, got " + swaps);
+		s.finish();
+	}
+
+	@GameTest
+	public void noMobSwapWhenMobFallbackIsOff(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(false, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		Vec3 posCow = cow.position();
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped with a mob although mobFallback is off");
+		assertAt(helper, cow, posCow, "the cow");
+		s.finish();
+	}
+
+	@GameTest
+	public void mobsOutsideTheRadiusAreNotPicked(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 3, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		// 4 blocks away along x and along z: about 5.7 blocks.
+		s.mob("cow", 5.5, 2, 5.5);
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped with a mob outside mobSearchRadius");
+		s.config(mobs(true, 6, false));
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "the mob within the radius was not picked");
+		s.finish();
+	}
+
+	@GameTest
+	public void neverSwapEntitiesAreNotPicked(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		// The tag loaded and holds the bosses (the entity types are checked by id, nothing is spawned).
+		for (String id : List.of("ender_dragon", "wither", "armor_stand", "mannequin")) {
+			var type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(id));
+			helper.assertTrue(BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(type).is(SwapService.NEVER_SWAP),
+					"minecraft:" + id + " is not in #damageplayerswap:never_swap");
+		}
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		LivingEntity stand = s.mob("armor_stand", 5.5, 2, 5.5);
+		Vec3 posStand = stand.position();
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped with an armor stand");
+		assertAt(helper, stand, posStand, "the armor stand");
+
+		LivingEntity cow = s.mob("cow", 5.5, 2, 1.5);
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == cow, "expected a swap with the cow, got " + swaps);
+		s.finish();
+	}
+
+	@GameTest
+	public void deadMobsAndTheOwnMountAreNotPicked(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		LivingEntity dead = s.mob("cow", 5.5, 2, 5.5);
+		dead.setHealth(0);
+		LivingEntity horse = s.mob("horse", 1.5, 2, 1.5);
+		helper.assertTrue(a.startRiding(horse, true, true), "could not mount the horse");
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped with a dead mob or the own horse");
+		s.finish();
+	}
+
+	@GameTest
+	public void sameDimensionOnlyFallsBackToAMob(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerLevel nether = s.server().getLevel(Level.NETHER);
+		helper.assertTrue(nether != null, "no nether");
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		s.add(nether, new Vec3(0.5, 200, 0.5), 0, 0);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		s.config(mobs(true, 16, true));
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == cow,
+				"the only other player is in another dimension: expected the cow, got " + swaps);
+		helper.assertTrue(a.level() == s.level(), "a left its dimension");
+		s.finish();
+	}
+
+	@GameTest
+	public void aPlayerLeftWithoutPartnerThisTickTakesAMob(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 1.5, 0, 0);
+		ServerPlayer c = s.player(1.5, 2, 5.5, 0, 0);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		// All three hit in one tick (an explosion): two of them swap, the third finds every other player
+		// already swapped this tick and takes the cow.
+		s.service.onDamaged(a, s.generic(), 1, 1, false);
+		s.service.onDamaged(b, s.generic(), 1, 1, false);
+		s.service.onDamaged(c, s.generic(), 1, 1, false);
+		List<SwapService.Swap> swaps = s.service.processPending(s.server());
+		helper.assertTrue(swaps.size() == 2, "expected two swaps, got " + swaps);
+		helper.assertTrue(!swaps.get(0).withMob() && swaps.get(1).withMob() && swaps.get(1).partner() == cow,
+				"expected a player swap, then a swap with the cow: " + swaps);
+		s.finish();
+	}
+
+	// --- /dps ----------------------------------------------------------------------------------------
+
+	@GameTest
+	public void commandsArePermissionLevelTwo(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		CommandDispatcher<CommandSourceStack> real = s.server().getCommands().getDispatcher();
+		helper.assertTrue(real.getRoot().getChild("dps") != null && real.getRoot().getChild("damageplayerswap") != null,
+				"the mod's commands are not registered");
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		helper.assertTrue(!real.getRoot().getChild("dps").canUse(a.createCommandSourceStack()),
+				"a player without operator rights may use /dps");
+		helper.assertTrue(real.getRoot().getChild("dps").canUse(s.server().createCommandSourceStack()),
+				"the server console may not use /dps");
+		s.finish();
+	}
+
+	@GameTest
+	public void pauseResumeStatusAndReload(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.player(1.5, 2, 1.5, 0, 0);
+		String[] reloadError = {null};
+		int[] reloads = {0};
+		// The test's own service behind the command: /dps on the real dispatcher would pause the mod's
+		// own service, which the other tests rely on being paused.
+		CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+		DpsCommand.register(dispatcher, new DpsCommand.Target(s.service, s.config::get, server -> {
+			reloads[0]++;
+			return new DpsCommand.ReloadResult(reloadError[0], 0);
+		}));
+		CommandSourceStack op = s.server().createCommandSourceStack().withSuppressedOutput();
+		try {
+			helper.assertTrue(dispatcher.execute("dps status", op) == 1, "status should say swaps are on");
+			helper.assertTrue(dispatcher.execute("dps pause", op) == 1 && s.service.isPaused(), "pause did not pause");
+			helper.assertTrue(dispatcher.execute("dps pause", op) == 0, "a second pause should fail");
+			helper.assertTrue(dispatcher.execute("dps status", op) == 0, "status should say paused");
+			helper.assertTrue(dispatcher.execute("damageplayerswap resume", op) == 1 && !s.service.isPaused(),
+					"resume did not resume");
+			helper.assertTrue(dispatcher.execute("dps resume", op) == 0, "a second resume should fail");
+
+			helper.assertTrue(dispatcher.execute("dps reload", op) == 1 && reloads[0] == 1, "reload failed");
+			reloadError[0] = "broken file";
+			helper.assertTrue(dispatcher.execute("dps reload", op) == 0 && reloads[0] == 2, "a failed reload succeeded");
+
+			s.service.setPaused(true);
+			s.service.stopped();
+			helper.assertTrue(!s.service.isPaused(), "the pause was kept after the server stopped");
+		} catch (CommandSyntaxException e) {
+			helper.fail("command failed: " + e.getMessage());
+		}
 		s.finish();
 	}
 }
