@@ -9,6 +9,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +25,10 @@ import java.util.Set;
  * may differ in size (or the other was crouching or crawling through a gap), so the pose is adapted, and
  * if the target would put this entity inside blocks in any pose, the nearest free spot from
  * {@link SafeSpotSearch} is used instead. Fall damage after landing is handled by {@link SwapService}.
+ *
+ * <p>Two players are always swapped (the spot was safe for the other player). A swap with a mob is
+ * {@link #planWithMob planned} first and refused if the mob's spot is not safe for the player, or if
+ * either of them would be stuck inside blocks; the caller then tries another mob.
  */
 final class EntitySwapper {
 	/** Where an entity was right before the swap. */
@@ -33,8 +38,15 @@ final class EntitySwapper {
 		}
 	}
 
-	/** Where an entity goes, and the pose it must take there (null: leave the pose to vanilla). */
-	private record Target(Vec3 pos, Pose pose) {
+	/**
+	 * Where an entity goes, the pose to set there (null: leave the pose to vanilla) and its size in the pose
+	 * it fits in.
+	 */
+	private record Target(Vec3 pos, Pose pose, EntityDimensions dims) {
+	}
+
+	/** A worked-out swap of {@code a} and {@code b}, from {@link #planWithMob}. */
+	record Plan(Entity a, Entity b, Spot spotA, Spot spotB, Target targetA, Target targetB) {
 	}
 
 	private EntitySwapper() {
@@ -49,20 +61,55 @@ final class EntitySwapper {
 		dismount(a);
 		dismount(b);
 
-		Target targetA = safeSpot(a, spotB.level(), spotB.pos());
-		Target targetB = safeSpot(b, spotA.level(), spotA.pos());
+		Target targetA = safeSpot(a, b, spotB.level(), spotB.pos(), false);
+		Target targetB = safeSpot(b, a, spotA.level(), spotA.pos(), false);
+		return move(new Plan(a, b, spotA, spotB, targetA, targetB), keepFacing);
+	}
 
-		if (!moveTo(a, spotB.level(), targetA.pos(), keepFacing ? spotA : spotB)) {
+	/** Does a swap from {@link #planWithMob}. Returns false (both stay) if a teleport failed. */
+	static boolean swap(Plan plan, boolean keepFacing) {
+		dismount(plan.a());
+		dismount(plan.b());
+		return move(plan, keepFacing);
+	}
+
+	/**
+	 * Plans the swap of a damaged player with a mob, changing nothing. Null if it is not safe: the player
+	 * would be inside blocks, in or above lava, fire or another harmful block (also further down, where a
+	 * fall from the mob's spot would end), above the void, or with the eyes under water; or the mob would be
+	 * inside blocks at the player's spot. A mob at the player's spot is not checked for hazards: the player
+	 * was just hurt there, and passing that on is what the mod does.
+	 */
+	static Plan planWithMob(Player player, Entity mob) {
+		Spot spotP = Spot.of(player);
+		Spot spotM = Spot.of(mob);
+		Target targetP = safeSpot(player, mob, spotM.level(), spotM.pos(), true);
+		if (targetP == null || !safeForPlayer(spotM.level(), targetP)) {
+			return null;
+		}
+		Target targetM = safeSpot(mob, player, spotP.level(), spotP.pos(), true);
+		if (targetM == null) {
+			return null;
+		}
+		return new Plan(player, mob, spotP, spotM, targetP, targetM);
+	}
+
+	private static boolean move(Plan plan, boolean keepFacing) {
+		Entity a = plan.a();
+		Entity b = plan.b();
+		Spot spotA = plan.spotA();
+		Spot spotB = plan.spotB();
+		if (!moveTo(a, spotB.level(), plan.targetA().pos(), keepFacing ? spotA : spotB)) {
 			return false;
 		}
-		if (!moveTo(b, spotA.level(), targetB.pos(), keepFacing ? spotB : spotA)) {
+		if (!moveTo(b, spotA.level(), plan.targetB().pos(), keepFacing ? spotB : spotA)) {
 			// Half a swap is worse than none: put a back. Nothing else was changed yet (poses are set only
 			// below); only the dismount stays, which is harmless.
 			moveTo(a, spotA.level(), spotA.pos(), spotA);
 			return false;
 		}
-		settle(a, targetA);
-		settle(b, targetB);
+		settle(a, plan.targetA());
+		settle(b, plan.targetB());
 		return true;
 	}
 
@@ -97,17 +144,19 @@ final class EntitySwapper {
 	}
 
 	/**
-	 * Where {@code e} goes when the other one stood at {@code target}. First the target itself, standing,
+	 * Where {@code e} goes when {@code partner} stood at {@code target}. First the target itself, standing,
 	 * then (players only) crouching, then crawling: the partner stood, crouched or crawled exactly there.
 	 * Only if the target is inside blocks in every pose (the two differ in size), the nearest free spot
-	 * from {@link SafeSpotSearch} that has no lava, fire or other harmful block in or under it. Last resort:
-	 * the target as is.
+	 * from {@link SafeSpotSearch} that has no lava, fire or other harmful block in or under it. If there is
+	 * none: null when {@code strict}, else the target as is (last resort for two players, who have the same
+	 * size, so it practically never happens).
 	 */
-	static Target safeSpot(Entity e, ServerLevel level, Vec3 target) {
+	private static Target safeSpot(Entity e, Entity partner, ServerLevel level, Vec3 target, boolean strict) {
 		List<Pose> poses = e instanceof Player ? PLAYER_POSES : List.of(e.getPose());
 		for (Pose pose : poses) {
-			if (fits(e, level, target, e.getDimensions(pose))) {
-				return new Target(target, poseToSet(e, pose));
+			EntityDimensions dims = e.getDimensions(pose);
+			if (fits(e, partner, level, target, dims)) {
+				return new Target(target, poseToSet(e, pose), dims);
 			}
 		}
 		BlockPos base = BlockPos.containing(target);
@@ -115,13 +164,16 @@ final class EntitySwapper {
 			EntityDimensions dims = e.getDimensions(pose);
 			for (int[] o : SafeSpotSearch.OFFSETS) {
 				Vec3 spot = new Vec3(base.getX() + 0.5 + o[0], base.getY() + o[1], base.getZ() + 0.5 + o[2]);
-				if (fits(e, level, spot, dims) && !harmful(level, dims.makeBoundingBox(spot))) {
-					return new Target(spot, poseToSet(e, pose));
+				if (fits(e, partner, level, spot, dims) && !harmful(level, dims.makeBoundingBox(spot))) {
+					return new Target(spot, poseToSet(e, pose), dims);
 				}
 			}
 		}
+		if (strict) {
+			return null;
+		}
 		DamagePlayerSwap.LOGGER.warn("No free spot found for {} near {}; using the target as is", e.getName().getString(), target);
-		return new Target(target, null);
+		return new Target(target, null, e.getDimensions(e.getPose()));
 	}
 
 	private static final List<Pose> PLAYER_POSES = List.of(Pose.STANDING, Pose.CROUCHING, Pose.SWIMMING);
@@ -131,21 +183,84 @@ final class EntitySwapper {
 		return e instanceof Player && pose != Pose.STANDING ? pose : null;
 	}
 
-	private static boolean fits(Entity e, ServerLevel level, Vec3 pos, EntityDimensions dims) {
-		// Blocks, the world border and hard entities (boats, shulkers); not other players or mobs.
-		return level.noCollision(e, dims.makeBoundingBox(pos));
+	/**
+	 * Free of blocks, the world border and hard entities (boats, shulkers; not players or mobs), except the
+	 * partner: it leaves the spot in the same swap, so a shulker's own spot counts as free.
+	 */
+	private static boolean fits(Entity e, Entity partner, ServerLevel level, Vec3 pos, EntityDimensions dims) {
+		AABB box = dims.makeBoundingBox(pos);
+		if (level.noCollision(e, box)) {
+			return true;
+		}
+		// Same parts as CollisionGetter.noCollision(Entity, AABB, false), with the entity part leaving out
+		// the partner (Level.getEntityCollisions: non-spectators e can collide with, box grown by 1e-7).
+		return level.noBlockCollision(e, box) && level.noBorderCollision(e, box)
+				&& level.getEntities(e, box.inflate(1.0E-7),
+						o -> o != partner && !o.isSpectator() && e.canCollideWith(o)).isEmpty();
 	}
 
 	/** Lava, fire or a block that hurts on touch in the box or in the block layer under it. */
 	private static boolean harmful(ServerLevel level, AABB box) {
-		return level.getBlockStatesIfLoaded(box.expandTowards(0, -1, 0)).anyMatch(state ->
-				state.getFluidState().is(FluidTags.LAVA)
-						|| state.is(BlockTags.FIRE)
-						|| state.is(BlockTags.CAMPFIRES)
-						|| state.is(Blocks.MAGMA_BLOCK)
-						|| state.is(Blocks.CACTUS)
-						|| state.is(Blocks.SWEET_BERRY_BUSH)
-						|| state.is(Blocks.WITHER_ROSE)
-						|| state.is(Blocks.POWDER_SNOW));
+		return level.getBlockStatesIfLoaded(box.expandTowards(0, -1, 0)).anyMatch(EntitySwapper::hurts);
+	}
+
+	private static boolean hurts(BlockState state) {
+		return state.getFluidState().is(FluidTags.LAVA)
+				|| state.is(BlockTags.FIRE)
+				|| state.is(BlockTags.CAMPFIRES)
+				|| state.is(Blocks.MAGMA_BLOCK)
+				|| state.is(Blocks.CACTUS)
+				|| state.is(Blocks.SWEET_BERRY_BUSH)
+				|| state.is(Blocks.WITHER_ROSE)
+				|| state.is(Blocks.POWDER_SNOW);
+	}
+
+	/**
+	 * The mob's spot for the player (mob swaps only): nothing harmful in or right under the box, the eyes not
+	 * in water (drowning is an ignored damage type, so it would not even swap the player away), and if the
+	 * spot is in the air (a ghast, a flying parrot, a strider's lava sea), the fall ends on something solid
+	 * or in water, not in lava, fire or the void. Fall damage itself is cancelled by the fall protection.
+	 */
+	private static boolean safeForPlayer(ServerLevel level, Target target) {
+		AABB box = target.dims().makeBoundingBox(target.pos());
+		if (harmful(level, box)) {
+			return false;
+		}
+		BlockPos eyes = BlockPos.containing(target.pos().x, target.pos().y + target.dims().eyeHeight(), target.pos().z);
+		if (!level.isLoaded(eyes) || level.getFluidState(eyes).is(FluidTags.WATER)) {
+			return false;
+		}
+		return landsSafely(level, box);
+	}
+
+	/** Goes down the columns under the box to the first layer that stops a fall; false if that is harmful. */
+	private static boolean landsSafely(ServerLevel level, AABB box) {
+		int minX = (int) Math.floor(box.minX);
+		int maxX = (int) Math.floor(box.maxX - 1.0E-7);
+		int minZ = (int) Math.floor(box.minZ);
+		int maxZ = (int) Math.floor(box.maxZ - 1.0E-7);
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int y = (int) Math.floor(box.minY); y >= level.getMinY(); y--) {
+			boolean stops = false;
+			for (int x = minX; x <= maxX; x++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					pos.set(x, y, z);
+					if (!level.isLoaded(pos)) {
+						return false; // unknown ground: not safe
+					}
+					BlockState state = level.getBlockState(pos);
+					if (hurts(state)) {
+						return false;
+					}
+					if (!state.getFluidState().isEmpty() || !state.getCollisionShape(level, pos).isEmpty()) {
+						stops = true;
+					}
+				}
+			}
+			if (stops) {
+				return true;
+			}
+		}
+		return false; // nothing down to the bottom of the world: the void
 	}
 }

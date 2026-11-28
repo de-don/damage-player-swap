@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -28,6 +29,9 @@ import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.Vec3;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -639,6 +643,74 @@ public class SwapGameTest {
 		s.finish();
 	}
 
+	@GameTest
+	public void mobsWithAnUnsafeSpotAreSkipped(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		// Stands on lava (a strider on the lava sea).
+		LivingEntity onLava = s.mob("cow", 5.5, 2, 5.5);
+		helper.setBlock(new BlockPos(5, 1, 5), Blocks.LAVA);
+		// Hangs in the air high above lava (a ghast over the lava sea): the fall would end in it.
+		LivingEntity aboveLava = s.mob("cow", 5.5, 6, 1.5);
+		for (int y = 2; y <= 5; y++) {
+			helper.setBlock(new BlockPos(5, y, 1), Blocks.AIR);
+		}
+		helper.setBlock(new BlockPos(5, 1, 1), Blocks.LAVA);
+		// Under water at the player's eye height (a fish or a squid in deep water).
+		LivingEntity underWater = s.mob("cow", 1.5, 2, 5.5);
+		helper.setBlock(new BlockPos(1, 2, 5), Blocks.WATER);
+		helper.setBlock(new BlockPos(1, 3, 5), Blocks.WATER);
+		Vec3 posA = a.position();
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped onto lava, above lava or under water");
+		assertAt(helper, a, posA, "a");
+
+		LivingEntity safe = s.mob("cow", 3.5, 2, 3.5);
+		Vec3 posSafe = safe.position();
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == safe,
+				"expected the swap with the safe cow, got " + swaps);
+		assertAt(helper, a, posSafe, "a");
+		helper.assertTrue(!onLava.position().equals(posA) && !aboveLava.position().equals(posA)
+				&& !underWater.position().equals(posA), "an unsafe mob was moved");
+		s.finish();
+	}
+
+	@GameTest
+	public void noMobSwapWhenTheMobWouldBeStuckInBlocks(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		// The player in a 1x2 hole in a block of stone: an iron golem fits nowhere near it.
+		for (int x = 1; x <= 5; x++) {
+			for (int y = 1; y <= 6; y++) {
+				for (int z = 1; z <= 5; z++) {
+					helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+				}
+			}
+		}
+		ServerPlayer a = s.player(3.5, 3, 3.5, 0, 0);
+		LivingEntity golem = s.mob("iron_golem", 7, 2, 7);
+		Vec3 posA = a.position();
+		Vec3 posGolem = golem.position();
+		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "the golem was swapped into the stone");
+		assertAt(helper, a, posA, "a");
+		assertAt(helper, golem, posGolem, "the golem");
+		s.finish();
+	}
+
+	@GameTest
+	public void playerTakesTheShulkersOwnSpot(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		LivingEntity shulker = s.mob("shulker", 5.5, 2, 5.5);
+		Vec3 posShulker = shulker.position();
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == shulker, "expected a swap with the shulker, got " + swaps);
+		assertAt(helper, a, posShulker, "a");
+		s.finish();
+	}
+
 	// --- /dps ----------------------------------------------------------------------------------------
 
 	@GameTest
@@ -652,6 +724,40 @@ public class SwapGameTest {
 				"a player without operator rights may use /dps");
 		helper.assertTrue(real.getRoot().getChild("dps").canUse(s.server().createCommandSourceStack()),
 				"the server console may not use /dps");
+		CommandSourceStack console = s.server().createCommandSourceStack();
+		for (String name : List.of("dps", "damageplayerswap")) {
+			helper.assertTrue(real.getRoot().getChild(name).canUse(console.withPermission(LevelBasedPermissionSet.GAMEMASTER)),
+					"permission level 2 may not use /" + name);
+			helper.assertTrue(!real.getRoot().getChild(name).canUse(console.withPermission(LevelBasedPermissionSet.MODERATOR)),
+					"permission level 1 may use /" + name);
+		}
+		s.finish();
+	}
+
+	@GameTest
+	public void realReloadOfABrokenFileKeepsTheSettings(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		Path path = DamagePlayerSwap.configPath();
+		try {
+			byte[] saved = Files.exists(path) ? Files.readAllBytes(path) : null;
+			SwapConfig before = DamagePlayerSwap.config();
+			try {
+				Files.createDirectories(path.getParent());
+				Files.writeString(path, "{ \"enabled\": false, broken");
+				DpsCommand.ReloadResult result = DamagePlayerSwap.reloadConfig(s.server());
+				helper.assertTrue(result.error() != null, "a broken file was accepted");
+				helper.assertTrue(DamagePlayerSwap.config() == before, "a broken file changed the settings");
+				helper.assertTrue(Files.readString(path).equals("{ \"enabled\": false, broken"), "the broken file was rewritten");
+			} finally {
+				if (saved != null) {
+					Files.write(path, saved);
+				} else {
+					Files.deleteIfExists(path);
+				}
+			}
+		} catch (IOException e) {
+			helper.fail("config file: " + e);
+		}
 		s.finish();
 	}
 
@@ -671,6 +777,8 @@ public class SwapGameTest {
 		CommandSourceStack op = s.server().createCommandSourceStack().withSuppressedOutput();
 		try {
 			helper.assertTrue(dispatcher.execute("dps status", op) == 1, "status should say swaps are on");
+			helper.assertTrue(dispatcher.execute("dps", op) == 1 && dispatcher.execute("damageplayerswap", op) == 1,
+					"a bare /dps should show the status");
 			helper.assertTrue(dispatcher.execute("dps pause", op) == 1 && s.service.isPaused(), "pause did not pause");
 			helper.assertTrue(dispatcher.execute("dps pause", op) == 0, "a second pause should fail");
 			helper.assertTrue(dispatcher.execute("dps status", op) == 0, "status should say paused");

@@ -6,8 +6,8 @@
 	"damageplayerswap.command.status.on": "Swapping on damage: on.",
 	"damageplayerswap.command.status.disabled": "Swapping on damage: off (\"enabled\": false in the config).",
 	"damageplayerswap.command.status.paused": "Swapping on damage: PAUSED until /dps resume or the server stops.",
-	"damageplayerswap.command.status.players": "Players who can be swapped: %s of %s online. Cooldown: %s ticks per player.",
-	"damageplayerswap.command.status.same_dimension": "Only players in the same dimension are swapped with each other.",
+	"damageplayerswap.command.status.players": "Players in play (alive, not spectating, all dimensions): %s of %s online. Cooldown: %s ticks per player.",
+	"damageplayerswap.command.status.same_dimension": "Only players in the same dimension are swapped with each other (the count above is for all dimensions).",
 	"damageplayerswap.command.status.mobs_on": "Mob fallback: on, mobs within %s blocks.",
 	"damageplayerswap.command.status.mobs_off": "Mob fallback: off.",
 

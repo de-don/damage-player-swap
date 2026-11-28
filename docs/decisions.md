@@ -278,3 +278,67 @@ swaps, and an admin needs them).
 ### Version check
 Compiled (main, test, gametest) against 26.2 and 26.3, and the gametests were run on 26.3 with the
 `fabric.mod.json` version range loosened for that run only (the range itself is step 3).
+
+## Step 2 review fixes (`.opus/runs/review_2.md`)
+
+### Mob swaps must be safe for the player (MAJOR 1, minor 2, minor 3)
+- **What:** a mob swap is planned before anything moves (`EntitySwapper.planWithMob`). The plan is refused if:
+  - the player would be inside blocks at the mob's spot in every pose and no nearby fallback spot fits
+    (no "use the target as is" for mobs);
+  - the box, or the block layer right under it, holds lava, fire, a campfire, magma, cactus, a berry bush,
+    a wither rose or powder snow;
+  - the player's eyes would be in water;
+  - going down the columns under the box, the first layer that stops a fall (any block with a collision
+    shape, or any fluid) is harmful, or no such layer exists down to the bottom of the world (the void);
+  - the mob fits nowhere at or near the player's spot.
+
+  `SwapService` tries up to `MAX_MOB_TRIES` (16) eligible mobs in a uniformly random order
+  (`MobPicker.inRandomOrder`, unit-tested) and swaps with the first one whose plan works. If none works,
+  nothing happens (a log line with `logging`). Covered by the gametests `mobsWithAnUnsafeSpotAreSkipped` and
+  `noMobSwapWhenTheMobWouldBeStuckInBlocks`.
+- **Why:** the design says "No damage must come from the swap itself". Striders on the lava sea, ghasts
+  above it, and fish or squid in deep water are common candidates. Drowning and suffocation are ignored
+  damage types, so they would not even swap the player out again.
+- **The mob is not checked for hazards at the player's spot:** the player was just hurt there, and
+  passing the danger on to the mob is the point of the mod. The mob is only kept out of solid blocks.
+- **Why at most 16 tries:** each plan may scan block columns down to the bottom of the world. With
+  `mobSearchRadius` 64 there can be hundreds of mobs. Sixteen random tries find a safe mob almost
+  always when one in a few is safe, and keep the cost bounded. Alternative: check all of them (unbounded
+  cost on a hit).
+- **Not refused:** a fall onto solid ground (fall protection cancels that damage), and a shallow puddle
+  below the eyes.
+- **Player swaps keep the lenient path:** the partner was standing there, and both have the same size.
+- **Shulker (minor 3):** the free-spot test now leaves out the partner's own collision box. A shulker or
+  boat-like partner leaves the spot in the same swap, so the player gets exactly the mob's position. The
+  check is vanilla's `noCollision(Entity, AABB)` split into its parts (`noBlockCollision`,
+  `noBorderCollision`, and the entity part with the partner filtered out). All of these exist with the
+  same signatures in 26.1.2, 26.2 and 26.3 (javap).
+
+### Smaller fixes
+- **minor 4:** `protectedMobs` is cleared when no fall protection is left. A protection used up in
+  `allowDamage` no longer keeps the mob object until the next swap.
+- **minor 5:** the README now says that leashed mobs can be picked and that the leash then breaks. The
+  behavior itself stays: the design names only the tag as the exclusion mechanism.
+- **minor 6, bare `/dps`:** `/dps` and `/damageplayerswap` with no subcommand show the status.
+- **minor 7:** the `/dps status` count really is "players in play in all dimensions, the asker included".
+  The asker can be swapped too, so counting them is right. The text now says exactly that, and with
+  `sameDimensionOnly` the extra line says that the count is for all dimensions. Not done: a per-dimension
+  count (more text for little use).
+- **minor 8:** new gametests for the real `DamagePlayerSwap.reloadConfig` with a broken file (the
+  settings and the file stay as they were; the original file is restored afterwards), for permission
+  level 2 passing and level 1 failing (`LevelBasedPermissionSet.GAMEMASTER`/`MODERATOR`, same in
+  26.1-26.3), for a bare `/dps`, and for the shulker spot.
+- **minor 9:** the stale "/dps pause (a later step)" comment and the no-op `protectedMobs.remove(player)`
+  in `forget` are gone.
+
+### Review points not changed
+- **minor 6, the English reason in the Russian reload reply:** the reason is the JSON parser's own text
+  (Gson's message, with a line and column). It can't be translated, and dropping it would leave an
+  in-game operator without the one detail they need to fix the file. The sentence around it is
+  translated. Alternative: only "see the server log" (worse for an operator without log access).
+- **minor 8, tests for `chatMessages=false` and `logging=false`:** a mock player has no client that would
+  record received system messages, and log output is not captured in the gametests. Both settings are
+  a single `if` around the send/log call in `SwapService.processPending`. Not tested; checked by reading.
+- **minor 8, real `/dps pause|resume` on the game dispatcher:** not done, for the reason the review
+  itself gives (it would unpause the mod's shared service that the other gametests need paused). The
+  same command tree runs against the test's own service.

@@ -17,5 +17,9 @@
   not saved; a reload of a broken file keeps the current settings.
 - Chat messages for swaps (`chatMessages`), translatable with English fallback, `en_us` and `ru_ru`.
 - Mob swaps are logged with the mob's type (`logging`).
+- Review fixes: a mob swap never puts the player in, on or above lava or other harmful blocks, above the
+  void or with the head under water, and never leaves the player or the mob stuck in blocks; up to 16
+  random nearby mobs are tried; the player takes a shulker's exact spot; bare `/dps` shows the status;
+  clearer `/dps status` player count.
 - Config file `config/damageplayerswap.json` with `configVersion`, normalized on load; a broken file
   keeps the defaults and is reported loudly in the log.

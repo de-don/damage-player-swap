@@ -58,10 +58,21 @@ final class MobPicker {
 
 	/** A uniformly random {@link #eligible} entity, or empty if there is none. */
 	static <T> Optional<T> pick(List<Candidate<T>> candidates, Set<String> excluded, int radius, RandomGenerator random) {
+		return inRandomOrder(candidates, excluded, radius, 1, random).stream().findFirst();
+	}
+
+	/**
+	 * Up to {@code limit} {@link #eligible} entities in a uniformly random order, without repeats: the game
+	 * side tries them one after another until a swap with one of them is safe for the player. The first one
+	 * is drawn exactly like {@link #pick}.
+	 */
+	static <T> List<T> inRandomOrder(List<Candidate<T>> candidates, Set<String> excluded, int radius, int limit,
+	                                 RandomGenerator random) {
 		List<Candidate<T>> pool = eligible(candidates, excluded, radius);
-		if (pool.isEmpty()) {
-			return Optional.empty();
+		List<T> result = new ArrayList<>();
+		while (!pool.isEmpty() && result.size() < limit) {
+			result.add(pool.remove(random.nextInt(pool.size())).handle());
 		}
-		return Optional.of(pool.get(random.nextInt(pool.size())).handle());
+		return result;
 	}
 }

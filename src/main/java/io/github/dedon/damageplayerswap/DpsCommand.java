@@ -15,7 +15,7 @@ import java.util.function.Supplier;
  * The {@code /damageplayerswap} command, alias {@code /dps}. Operators only (permission level 2, like
  * {@code /tp}); there is nothing for other players, so the whole command is hidden from them.
  * <ul>
- *     <li>{@code /dps status}: enabled/paused, eligible players, cooldown, mob fallback.</li>
+ *     <li>{@code /dps status} (or just {@code /dps}): enabled/paused, players in play, cooldown, mob fallback.</li>
  *     <li>{@code /dps pause}, {@code /dps resume}: stop/restart swaps. Not saved: a pause ends when the
  *         server stops.</li>
  *     <li>{@code /dps reload}: re-read the config file. A file that can't be used keeps the current settings.</li>
@@ -41,12 +41,16 @@ final class DpsCommand {
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher, Target target) {
 		LiteralCommandNode<CommandSourceStack> root = dispatcher.register(Commands.literal("damageplayerswap")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				// Bare /damageplayerswap: the status, rather than "Unknown or incomplete command".
+				.executes(ctx -> status(ctx, target))
 				.then(Commands.literal("status").executes(ctx -> status(ctx, target)))
 				.then(Commands.literal("pause").executes(ctx -> pause(ctx, target, true)))
 				.then(Commands.literal("resume").executes(ctx -> pause(ctx, target, false)))
 				.then(Commands.literal("reload").executes(ctx -> reload(ctx, target))));
 		dispatcher.register(Commands.literal("dps")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				// A redirect node's own command runs when nothing follows it (bare /dps).
+				.executes(ctx -> status(ctx, target))
 				.redirect(root));
 	}
 

@@ -93,6 +93,40 @@ class MobPickerTest {
 		}
 	}
 
+	@Test
+	void randomOrderHasEveryEligibleMobOnceUpToTheLimit() {
+		List<Candidate<String>> all = List.of(mob("a", 1), mob("b", 2), new Candidate<>("boss", "boss", 1, true, true, false),
+				mob("c", 3), mob("d", 4));
+		List<String> order = MobPicker.inRandomOrder(all, Set.of("d"), 64, 10, new Random(5));
+		assertEquals(Set.of("a", "b", "c"), Set.copyOf(order));
+		assertEquals(3, order.size(), "a mob came twice: " + order);
+		assertEquals(2, MobPicker.inRandomOrder(all, Set.of(), 64, 2, new Random(5)).size());
+		assertTrue(MobPicker.inRandomOrder(all, Set.of(), 64, 0, new Random(5)).isEmpty());
+	}
+
+	@Test
+	void randomOrderStartsWithWhatPickWouldPick() {
+		List<Candidate<String>> all = List.of(mob("a", 1), mob("b", 2), mob("c", 3), mob("d", 4));
+		for (int seed = 0; seed < 20; seed++) {
+			assertEquals(MobPicker.pick(all, Set.of(), 64, new Random(seed)).orElseThrow(),
+					MobPicker.inRandomOrder(all, Set.of(), 64, 4, new Random(seed)).get(0));
+		}
+	}
+
+	@Test
+	void everyMobIsAboutEquallyOftenSecond() {
+		List<Candidate<String>> all = List.of(mob("a", 1), mob("b", 2), mob("c", 3));
+		Map<String, Integer> counts = new HashMap<>();
+		Random random = new Random(11);
+		int rounds = 30_000;
+		for (int i = 0; i < rounds; i++) {
+			counts.merge(MobPicker.inRandomOrder(all, Set.of(), 64, 3, random).get(1), 1, Integer::sum);
+		}
+		for (int n : counts.values()) {
+			assertTrue(Math.abs(n - rounds / 3) < 600, "uneven: " + counts);
+		}
+	}
+
 	private static List<String> ids(List<Candidate<String>> list) {
 		return list.stream().map(Candidate::id).toList();
 	}

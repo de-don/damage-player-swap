@@ -38,9 +38,9 @@ final class Messages {
 	static final Msg STATUS_PAUSED = new Msg(P + "command.status.paused",
 			"Swapping on damage: PAUSED until /dps resume or the server stops.");
 	static final Msg STATUS_PLAYERS = new Msg(P + "command.status.players",
-			"Players who can be swapped: %s of %s online. Cooldown: %s ticks per player.");
+			"Players in play (alive, not spectating, all dimensions): %s of %s online. Cooldown: %s ticks per player.");
 	static final Msg STATUS_SAME_DIMENSION = new Msg(P + "command.status.same_dimension",
-			"Only players in the same dimension are swapped with each other.");
+			"Only players in the same dimension are swapped with each other (the count above is for all dimensions).");
 	static final Msg STATUS_MOBS_ON = new Msg(P + "command.status.mobs_on",
 			"Mob fallback: on, mobs within %s blocks.");
 	static final Msg STATUS_MOBS_OFF = new Msg(P + "command.status.mobs_off", "Mob fallback: off.");

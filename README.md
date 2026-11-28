@@ -21,6 +21,10 @@ same tick, dimension included. Work in progress; the full plan is in `docs/desig
   random living mob within `mobSearchRadius` blocks in your dimension: the mob goes to your spot, you to
   its spot. Never picked: bosses and other entity types in the tag `#damageplayerswap:never_swap`
   (ender dragon, wither, armor stand, mannequin; a datapack can add more), your own mount, dead mobs.
+  Only a mob whose spot is safe for you is picked: not in, on or above lava, fire or other harmful
+  blocks, not above the void, not with your head under water, and with room for both of you; if no mob
+  nearby is safe, nothing happens. Tamed, named and leashed mobs can be picked (a leash breaks when its
+  mob is moved away).
 - Chat messages tell the swapped players what happened (`chatMessages`); every swap is logged (`logging`).
   Texts are in English and Russian; players with a vanilla client see English.
 
@@ -30,7 +34,7 @@ Operators only (permission level 2). `/dps` is short for `/damageplayerswap`.
 
 | command | what it does |
 |---|---|
-| `/dps status` | on / off / paused, how many players can be swapped, cooldown, mob fallback |
+| `/dps status` (or just `/dps`) | on / off / paused, how many players are in play (all dimensions), cooldown, mob fallback |
 | `/dps pause` | stop swapping until `/dps resume` or until the server stops (not saved) |
 | `/dps resume` | swap again |
 | `/dps reload` | read the config file again; a file that is not valid JSON keeps the current settings |

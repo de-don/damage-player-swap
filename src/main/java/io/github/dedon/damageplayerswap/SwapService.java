@@ -50,7 +50,9 @@ import java.util.random.RandomGenerator;
  *
  * <p>Mob fallback: a damaged player with no eligible player partner swaps with a random living non-player
  * entity within {@code mobSearchRadius} blocks in their own level ({@link MobPicker}); entity types in
- * {@link #NEVER_SWAP} are never picked.
+ * {@link #NEVER_SWAP} are never picked. Mobs are tried in random order, and only a mob whose spot is safe
+ * for the player (and where neither would be stuck in blocks, see {@link EntitySwapper#planWithMob}) is
+ * swapped with; if none is, nothing happens.
  */
 final class SwapService {
 	/** Entity types the mob fallback never picks: bosses and living entities that are not creatures. */
@@ -72,7 +74,7 @@ final class SwapService {
 	// Damaged players waiting for the end of the tick, in hit order; one entry per player.
 	private final Map<UUID, ServerPlayer> pending = new LinkedHashMap<>();
 	private boolean swapping = false;
-	// For /dps pause (a later step) and the gametests; never saved, cleared when the server stops.
+	// /dps pause, and the gametests; never saved, cleared when the server stops.
 	private boolean paused = false;
 	// Swapped players and mobs that may be falling where the partner was in the air.
 	private final FallProtection<UUID> fallProtection = new FallProtection<>();
@@ -139,6 +141,8 @@ final class SwapService {
 
 	void updateFallProtection(MinecraftServer server) {
 		if (fallProtection.isEmpty()) {
+			// A protection used up by allowDamage leaves its mob here; drop it too.
+			protectedMobs.clear();
 			return;
 		}
 		Map<UUID, ServerPlayer> online = new HashMap<>();
@@ -192,22 +196,27 @@ final class SwapService {
 				// Candidates are a snapshot from the start; partners swapped since are excluded by id.
 				Optional<ServerPlayer> partner = PartnerPicker.pick(id, dimension(player), candidates, swappedThisTick,
 						cfg.sameDimensionOnly(), random);
-				LivingEntity other;
+				LivingEntity other = null;
+				EntitySwapper.Plan mobPlan = null;
 				if (partner.isPresent()) {
 					other = partner.get();
 				} else if (cfg.mobFallback()) {
 					// No eligible player (alone, all spectators, all elsewhere with sameDimensionOnly, or all
-					// already swapped this tick): a random mob nearby, in the player's own level.
-					other = pickMob(player, swappedThisTick, cfg.mobSearchRadius());
-				} else {
-					other = null;
+					// already swapped this tick): a random mob nearby, in the player's own level, whose spot
+					// is safe for the player.
+					mobPlan = planMobSwap(player, swappedThisTick, cfg);
+					if (mobPlan != null) {
+						other = (LivingEntity) mobPlan.b();
+					}
 				}
 				if (other == null || other.isRemoved() || other.isDeadOrDying()) {
 					continue; // nobody to swap with
 				}
 				String from = describe(player);
 				String to = describe(other);
-				if (!EntitySwapper.swap(player, other, cfg.keepFacing())) {
+				boolean swapped = mobPlan != null ? EntitySwapper.swap(mobPlan, cfg.keepFacing())
+						: EntitySwapper.swap(player, other, cfg.keepFacing());
+				if (!swapped) {
 					DamagePlayerSwap.LOGGER.warn("Swap of {} and {} failed: a teleport was refused", from, to);
 					continue;
 				}
@@ -238,10 +247,32 @@ final class SwapService {
 	}
 
 	/**
-	 * A random {@link MobPicker eligible} living non-player entity within {@code radius} blocks of the
-	 * player, in the player's level, or null. Only loaded entities are seen.
+	 * At most this many mobs are checked for a safe swap per damaged player; each check looks at blocks
+	 * down to the bottom of the world in the worst case.
 	 */
-	private LivingEntity pickMob(ServerPlayer player, Set<String> excluded, int radius) {
+	static final int MAX_MOB_TRIES = 16;
+
+	/**
+	 * A swap with a random {@link MobPicker eligible} living non-player entity within {@code mobSearchRadius}
+	 * blocks of the player, in the player's level, that is {@link EntitySwapper#planWithMob safe}; mobs are
+	 * tried in random order. Null if there is none. Only loaded entities are seen.
+	 */
+	private EntitySwapper.Plan planMobSwap(ServerPlayer player, Set<String> excluded, SwapConfig cfg) {
+		List<LivingEntity> mobs = mobsInRandomOrder(player, excluded, cfg.mobSearchRadius());
+		for (LivingEntity mob : mobs) {
+			EntitySwapper.Plan plan = EntitySwapper.planWithMob(player, mob);
+			if (plan != null) {
+				return plan;
+			}
+		}
+		if (!mobs.isEmpty() && cfg.logging()) {
+			DamagePlayerSwap.LOGGER.info("No swap for {}: no spot of the {} mob(s) tried nearby is safe",
+					describe(player), mobs.size());
+		}
+		return null;
+	}
+
+	private List<LivingEntity> mobsInRandomOrder(ServerPlayer player, Set<String> excluded, int radius) {
 		ServerLevel level = player.level();
 		Vec3 center = player.position();
 		// The box only narrows the lookup to the nearby entity sections; MobPicker cuts it to a sphere.
@@ -256,7 +287,7 @@ final class SwapService {
 					e.isAlive() && !e.isDeadOrDying(), BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(e.getType()).is(NEVER_SWAP),
 					e.getRootVehicle() == root));
 		}
-		return MobPicker.pick(candidates, excluded, radius, random).orElse(null);
+		return MobPicker.inRandomOrder(candidates, excluded, radius, MAX_MOB_TRIES, random);
 	}
 
 	/** {@code chatMessages}: the damaged player, and a player partner, are told what happened. */
@@ -279,7 +310,10 @@ final class SwapService {
 		return String.format(Locale.ROOT, "%s (%s %.1f %.1f %.1f)", name, dimension(e), e.getX(), e.getY(), e.getZ());
 	}
 
-	/** For {@code /dps status}: players who could be a partner (alive, not spectators) of all online players. */
+	/**
+	 * For {@code /dps status}: players in play (alive, not spectators, in any dimension; the asking operator
+	 * included, they can be swapped too) of all online players.
+	 */
 	record PlayerCount(int eligible, int online) {
 	}
 
@@ -335,7 +369,6 @@ final class SwapService {
 		cooldown.forget(player);
 		pending.remove(player);
 		fallProtection.forget(player);
-		protectedMobs.remove(player);
 	}
 
 	/** Server start/stop: nothing carries over to the next world. */
