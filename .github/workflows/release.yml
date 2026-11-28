@@ -43,5 +43,5 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             build/libs/damageplayerswap-${{ steps.version.outputs.version }}.jar \
-            --title "Damage Block Swap ${GITHUB_REF_NAME}" \
+            --title "Damage Player Swap ${GITHUB_REF_NAME}" \
             --generate-notes

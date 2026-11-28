@@ -342,3 +342,42 @@ Compiled (main, test, gametest) against 26.2 and 26.3, and the gametests were ru
 - **minor 8, real `/dps pause|resume` on the game dispatcher:** not done, for the reason the review
   itself gives (it would unpause the mod's shared service that the other gametests need paused). The
   same command tree runs against the test's own service.
+
+## Step 3: tests and build
+
+### Gametests: what was already there, what was added
+The design's gametest list (swap of two mock players, dead player not swapped, cooldown, ignored damage
+type, mob fallback with one player, `never_swap`, no recursion) was already covered by steps 1 and 2
+(`swapsTwoPlayersKeepingFacing`, `lethalHitDoesNotSwap`, `deadPlayersAreNeitherSwappedNorPartners`,
+`cooldownBlocksTheNextSwap`, `ignoredDamageTypeDoesNotSwap`, `aloneSwapsWithANearbyMob`,
+`neverSwapEntitiesAreNotPicked`, `hitDuringASwapIsIgnored`). The only gap was no recursion for a mob
+swap: `hitDuringAMobSwapIsIgnored` hits the player for real (through `AFTER_DAMAGE`) while its mob swap
+runs and checks that no second swap follows. Nothing was rewritten: the existing tests already use the
+real event path where it matters.
+
+### Version range: `["~26.1", "~26.2", "~26.3"]`
+An array in `depends` means "any of these". `~26.1` is `>=26.1 <26.2`, so it takes 26.1, 26.1.1 and
+26.1.2. The range is exactly what the CI matrix tests; a later version (26.4) has to be added to the
+matrix first. Alternative: `>=26.1` (would claim versions nobody tested).
+
+### Matrix run locally
+`./gradlew clean build -Pminecraft_version=X -Pfabric_api_version=Y` for all five pairs of
+`build.yml`: 26.1, 26.1.1, 26.1.2 (Fabric API 0.155.3+26.1.2), 26.2 (0.161.0+26.2), 26.3
+(0.167.0+26.3). Each compiled, passed the unit tests and passed all 36 required gametests; the logs show
+that the test server really loaded that Minecraft and Fabric API version. Nothing had to change in the
+code: the two version differences (`hurtMarked`/`syncVelocity`, `EntityTypes`) were bridged in step 1.
+Fabric API 0.155.3+26.1.2 loads on 26.1 and 26.1.1 too, so the three 26.1.x builds share it (as the
+design says).
+
+### `fabric-api` dependency kept at `>=0.154.0+26.1.2`
+Every Fabric API of 26.2 and 26.3 is newer, so the one lower bound fits all versions; the Minecraft
+range already keeps a wrong Minecraft out.
+
+### Workflows
+`build.yml` already had the five-version matrix from the scaffold; checked against the design and
+kept. `release.yml` still titled releases "Damage Block Swap" (copied from the sister mod): fixed.
+Open point: the release builds one jar, against the default version (26.1.2). The matrix proves that
+the *source* builds and passes on every version; it does not run the 26.1.2-built jar on 26.2/26.3.
+The known differences are bridged by name at runtime, so the one jar should work, but that was not
+tested. Alternative for a later release: one jar per version from the matrix (what the comment in
+`build.yml` suggests).

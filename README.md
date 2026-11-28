@@ -3,9 +3,22 @@
 A server-side Fabric mod for Minecraft 26.1 - 26.3 (Java 25). Vanilla clients can join.
 
 Every time a player takes damage, they swap places with a random other player on the server, in the
-same tick, dimension included. Work in progress; the full plan is in `docs/design.md`.
+same tick, dimension included. Alone (or in single player) you swap with a random nearby mob instead.
 
-## What works so far
+## Requirements
+
+- Minecraft 26.1, 26.1.1, 26.1.2, 26.2 or 26.3 (each one is built and tested in CI)
+- Fabric Loader 0.19.3 or newer
+- Fabric API (for 26.1.x: 0.154.0+26.1.2 or newer; for 26.2 / 26.3: the Fabric API of that version)
+- Java 25
+
+## Installation
+
+Put the jar and Fabric API into the `mods` folder of the **server**. Players don't need the mod: it
+runs only on the server, and vanilla clients (without Fabric) can join and get swapped like everyone
+else. In single player, put it into your own `mods` folder (the integrated server runs it).
+
+## Features
 
 - Taking damage swaps you with a random other player who is alive and not a spectator.
 - No swap if the hit killed you (a totem of undying counts as surviving).
@@ -63,4 +76,19 @@ the wither effect (`wither`) and drying out.
 
 ## Building
 
-`./gradlew build` builds the jar and runs the unit tests and the gametests.
+`./gradlew build` builds the jar and runs the unit tests (pure logic: config, damage filter, partner and
+mob choice, cooldown, safe spots) and the gametests (a real dedicated test server with mock players:
+swaps, deaths, cooldown, ignored damage, mob fallback, `never_swap`, no recursion, commands).
+
+Another Minecraft version: `./gradlew build -Pminecraft_version=26.3 -Pfabric_api_version=0.167.0+26.3`.
+CI (`.github/workflows/build.yml`) does this for every supported version:
+
+| Minecraft | Fabric API |
+|---|---|
+| 26.1, 26.1.1, 26.1.2 | 0.155.3+26.1.2 |
+| 26.2 | 0.161.0+26.2 |
+| 26.3 | 0.167.0+26.3 |
+
+## License
+
+CC0-1.0

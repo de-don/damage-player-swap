@@ -456,6 +456,25 @@ public class SwapGameTest {
 	}
 
 	@GameTest
+	public void hitDuringAMobSwapIsIgnored(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(mobs(true, 16, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		LivingEntity cow = s.mob("cow", 5.5, 2, 5.5);
+		Vec3 posA = a.position();
+		Vec3 posCow = cow.position();
+		boolean[] hurt = new boolean[1];
+		// The swapped player itself is hit for real while the mob swap runs: that must not swap it back.
+		s.service.setSwapObserver(swap -> hurt[0] = swap.player().hurtServer(s.level(), s.generic(), 1.0F));
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no mob swap");
+		helper.assertTrue(hurt[0], "the hit during the mob swap did not land");
+		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "the hit during the mob swap caused a swap");
+		assertAt(helper, a, posCow, "a");
+		assertAt(helper, cow, posA, "the cow");
+		s.finish();
+	}
+
+	@GameTest
 	public void crouchesWhereThePartnerCrouched(GameTestHelper helper) {
 		Setup s = new Setup(helper);
 		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
