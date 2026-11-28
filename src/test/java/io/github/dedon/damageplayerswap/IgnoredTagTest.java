@@ -35,6 +35,6 @@ class IgnoredTagTest {
 		assertEquals(values.size(), Set.copyOf(values).size(), "duplicates: " + values);
 		assertEquals(Set.of("minecraft:drown", "minecraft:starve", "minecraft:freeze", "minecraft:in_wall",
 				"minecraft:cramming", "minecraft:out_of_world", "minecraft:outside_border", "minecraft:generic_kill",
-				"minecraft:on_fire", "minecraft:dry_out"), Set.copyOf(values));
+				"minecraft:on_fire", "minecraft:wither", "minecraft:dry_out"), Set.copyOf(values));
 	}
 }

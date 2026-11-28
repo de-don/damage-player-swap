@@ -10,8 +10,11 @@ same tick, dimension included. Work in progress; the full plan is in `docs/desig
 - Taking damage swaps you with a random other player who is alive and not a spectator.
 - No swap if the hit killed you (a totem of undying counts as surviving).
 - Both keep their own view direction (`keepFacing`), fall distance and velocity are reset, nobody keeps
-  riding anything. If the target spot would put you inside blocks, you are moved to the nearest free
-  spot (or crawl, if the other player was crawling there).
+  riding anything. You take the other player's spot crouching or crawling if they were crouching or
+  crawling there; only if it would put you inside blocks are you moved to the nearest free spot without
+  lava, fire or other harmful blocks.
+- No fall damage from the swap: if the other player was in the air (flying, gliding, jumping), your
+  landing after the swap does not hurt.
 - Repeating or administrative damage does not swap (see `ignoredDamageTypes`).
 - A player can cause at most one swap per `cooldownTicks`, and takes part in at most one swap per tick.
 
@@ -36,8 +39,8 @@ and fall back to their defaults; a file that is not valid JSON is left untouched
 | `logging` | `true` | log every swap |
 
 The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds: drowning, starving,
-freezing, suffocation in a wall, cramming, the void, the world border, `/kill`, burning (`on_fire`)
-and drying out.
+freezing, suffocation in a wall, cramming, the void, the world border, `/kill`, burning (`on_fire`),
+the wither effect (`wither`) and drying out.
 
 ## Building
 

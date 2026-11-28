@@ -163,4 +163,20 @@ class ConfigFileTest {
 		assertTrue(text.contains("\"keepFacing\": true"), text);
 		assertTrue(text.contains("\"configVersion\": 1"), text);
 	}
+
+	@Test
+	void rewriteKeepsWhatTheOwnerWrote() throws Exception {
+		ConfigFile.Result result = loadText("""
+				{"_note": "my server", "enabeld": false, "cooldownTicks": "abc", "keepFacing": false}""");
+		assertEquals(SwapConfig.DEFAULTS.cooldownTicks(), result.config().cooldownTicks());
+		assertFalse(result.config().keepFacing());
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"_note\": \"my server\""), text);
+		assertTrue(text.contains("\"enabeld\": false"), text);
+		assertTrue(text.contains("\"cooldownTicks\": \"abc\""), text);
+		assertTrue(text.contains("\"_help_enabled\""), "missing keys are still added: " + text);
+		// Stable: the second load writes the same text.
+		ConfigFile.load(file());
+		assertEquals(text, Files.readString(file()));
+	}
 }

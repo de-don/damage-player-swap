@@ -14,9 +14,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -44,6 +47,10 @@ public class SwapGameTest {
 			if (service != null) {
 				service.onDamaged(entity, source, base, taken, blocked);
 			}
+		});
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+			SwapService service = ROUTES.get(entity.getUUID());
+			return service == null || service.allowDamage(entity, source, amount);
 		});
 	}
 
@@ -146,6 +153,7 @@ public class SwapGameTest {
 		helper.assertTrue(b.getYRot() == 90 && b.getXRot() == -20, "b lost its facing: " + b.getYRot() + "/" + b.getXRot());
 		helper.assertTrue(a.fallDistance == 0 && b.fallDistance == 0, "fall distance not reset");
 		helper.assertTrue(a.getDeltaMovement().equals(Vec3.ZERO), "velocity not reset: " + a.getDeltaMovement());
+		helper.assertTrue(VelocitySync.available(), "neither Entity.syncVelocity nor Entity.hurtMarked found");
 		helper.assertTrue(s.service.hasCooldownEntry(a.getUUID()) && !s.service.hasCooldownEntry(b.getUUID()),
 				"only the damaged player goes on cooldown");
 		s.finish();
@@ -339,6 +347,106 @@ public class SwapGameTest {
 		Vec3 posA = a.position();
 		helper.assertTrue(s.hit(a, s.generic()).isEmpty(), "swapped with nobody");
 		assertAt(helper, a, posA, "a");
+		s.finish();
+	}
+
+	@GameTest
+	public void noFallDamageWhenSwappedIntoTheAir(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(with(0, false, true, SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		// b hangs in the air (flying, gliding, mid-jump): nothing under it.
+		ServerPlayer b = s.player(5.5, 5, 5.5, 0, 0);
+		helper.setBlock(new BlockPos(5, 4, 5), Blocks.AIR);
+		helper.setBlock(new BlockPos(5, 3, 5), Blocks.AIR);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		helper.assertTrue(!a.onGround(), "a should be in the air after the swap");
+		helper.assertTrue(s.service.isFallProtected(a.getUUID()), "a is not protected from the fall");
+
+		float health = a.getHealth();
+		boolean hurt = a.hurtServer(s.level(), s.level().damageSources().fall(), 6.0F);
+		helper.assertTrue(!hurt && a.getHealth() == health, "the landing after the swap hurt");
+		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "the cancelled fall caused a swap");
+		helper.assertTrue(!s.service.isFallProtected(a.getUUID()), "the landing should use the protection up");
+		s.finish();
+	}
+
+	@GameTest
+	public void fallProtectionEndsOnLanding(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		s.player(5.5, 5, 5.5, 0, 0);
+		helper.setBlock(new BlockPos(5, 4, 5), Blocks.AIR);
+		helper.setBlock(new BlockPos(5, 3, 5), Blocks.AIR);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		helper.runAfterDelay(2, () -> {
+			s.service.updateFallProtection(s.server());
+			helper.assertTrue(s.service.isFallProtected(a.getUUID()), "protection ended while still in the air");
+			a.setOnGround(true);
+			s.service.updateFallProtection(s.server());
+			helper.assertTrue(!s.service.isFallProtected(a.getUUID()), "protection did not end on landing");
+			float health = a.getHealth();
+			a.hurtServer(s.level(), s.level().damageSources().fall(), 2.0F);
+			helper.assertTrue(a.getHealth() < health, "a later real fall must hurt");
+			s.finish();
+		});
+	}
+
+	@GameTest
+	public void hitDuringASwapIsIgnored(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(with(0, false, true, SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		Vec3 posA = a.position();
+		boolean[] hurt = new boolean[1];
+		// A real hit while the swap runs (as a teleport side effect would be), through AFTER_DAMAGE.
+		s.service.setSwapObserver(swap -> hurt[0] = swap.partner().hurtServer(s.level(), s.generic(), 1.0F));
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		helper.assertTrue(hurt[0] && b.getHealth() < b.getMaxHealth(), "the hit during the swap did not land");
+		helper.assertTrue(s.service.processPending(s.server()).isEmpty(), "the hit during the swap caused a swap");
+		helper.assertTrue(!s.service.hasCooldownEntry(b.getUUID()), "the hit during the swap was counted");
+		assertAt(helper, b, posA, "b");
+		s.finish();
+	}
+
+	@GameTest
+	public void crouchesWhereThePartnerCrouched(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		// A top slab at head height: 1.5 blocks of room, enough crouching, not standing.
+		helper.setBlock(new BlockPos(5, 3, 5), Blocks.SMOOTH_STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+		Vec3 posB = b.position();
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		assertAt(helper, a, posB, "a");
+		helper.assertTrue(a.getPose() == Pose.CROUCHING, "a should crouch, pose " + a.getPose());
+		s.finish();
+	}
+
+	@GameTest
+	public void crawlsWhereThePartnerCrawled(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		// A one block gap: only crawling fits.
+		helper.setBlock(new BlockPos(5, 3, 5), Blocks.STONE);
+		Vec3 posB = b.position();
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		assertAt(helper, a, posB, "a");
+		helper.assertTrue(a.getPose() == Pose.SWIMMING, "a should crawl, pose " + a.getPose());
+		helper.assertTrue(s.level().noCollision(a, a.getBoundingBox()), "a is inside blocks");
+		s.finish();
+	}
+
+	@GameTest
+	public void pauseEndsWhenTheServerStops(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.service.setPaused(true);
+		s.service.reset();
+		helper.assertTrue(s.service.isPaused(), "a server start must not end a pause");
+		s.service.stopped();
+		helper.assertTrue(!s.service.isPaused(), "the pause survived the server stop");
 		s.finish();
 	}
 }

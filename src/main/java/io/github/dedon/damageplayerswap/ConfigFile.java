@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,8 +31,11 @@ import java.util.Set;
  *       back to its default (or is clamped) with a warning; the rest of the file still counts. Unknown keys
  *       are warned about. Keys starting with {@code _} are comments.</li>
  *   <li>The normalized result is written back (only if the text changed), so new keys appear with their
- *       defaults and typos like {@code "Drown"} become {@code "minecraft:drown"}. A file from a newer mod
- *       version ({@code configVersion} above {@link #CONFIG_VERSION}) is read but never rewritten.</li>
+ *       defaults and typos like {@code "Drown"} become {@code "minecraft:drown"}. Nothing the owner wrote is
+ *       lost on the way: a value of the wrong type stays in the file as written (the default is used and
+ *       warned about on every load), and unknown keys and the owner's own {@code _} comment keys are kept
+ *       at the end. Only the mod's own {@code _help} keys are rewritten. A file from a newer mod version
+ *       ({@code configVersion} above {@link #CONFIG_VERSION}) is read but never rewritten.</li>
  * </ul>
  */
 final class ConfigFile {
@@ -41,7 +45,7 @@ final class ConfigFile {
 
 	private static final Map<String, String> HELP = Map.of(
 			"enabled", "Master switch. false = taking damage never swaps anybody.",
-			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds drowning, starving, freezing, suffocation in a wall, cramming, the void, the world border, /kill, burning (on_fire) and drying out; a datapack can change it. Use [] to let every damage type cause swaps.",
+			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds drowning, starving, freezing, suffocation in a wall, cramming, the void, the world border, /kill, burning (on_fire), the wither effect and drying out; a datapack can change it. Use [] to let every damage type cause swaps.",
 			"cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown.",
 			"sameDimensionOnly", "Only swap with players in the same dimension.",
 			"mobFallback", "When no other player can be swapped with, swap with a random nearby mob instead (makes the mod work in single player).",
@@ -67,7 +71,7 @@ final class ConfigFile {
 	static Result load(Path path) {
 		List<String> warnings = new ArrayList<>();
 		if (!Files.exists(path)) {
-			writeIfChanged(path, SwapConfig.DEFAULTS, null, warnings);
+			writeIfChanged(path, render(SwapConfig.DEFAULTS), null, warnings);
 			return new Result(SwapConfig.DEFAULTS, warnings, null);
 		}
 		String text;
@@ -86,12 +90,13 @@ final class ConfigFile {
 		}
 
 		int version = readVersion(root, warnings);
-		SwapConfig config = parse(root, warnings);
+		Set<String> rejected = new HashSet<>();
+		SwapConfig config = parse(root, warnings, rejected);
 		if (version > CONFIG_VERSION) {
 			warnings.add("configVersion " + version + " was written by a newer version of the mod (this one writes "
 					+ CONFIG_VERSION + "); known keys are used and the file is not rewritten");
 		} else {
-			writeIfChanged(path, config, text, warnings);
+			writeIfChanged(path, render(config, root, rejected), text, warnings);
 		}
 		return new Result(config, warnings, null);
 	}
@@ -111,26 +116,31 @@ final class ConfigFile {
 
 	/** Reads every known key on its own, falling back to the default for keys that are missing or wrong. */
 	static SwapConfig parse(JsonObject root, List<String> warnings) {
+		return parse(root, warnings, new HashSet<>());
+	}
+
+	/** Like {@link #parse(JsonObject, List)}; also collects the keys whose value had the wrong type. */
+	static SwapConfig parse(JsonObject root, List<String> warnings, Set<String> rejected) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		for (String key : root.keySet()) {
 			if (!key.startsWith("_") && !KEYS.contains(key)) {
 				warnings.add(key + ": unknown setting, ignored");
 			}
 		}
-		boolean enabled = readBoolean(root, "enabled", d.enabled(), warnings);
-		List<String> ignored = readIdList(root, "ignoredDamageTypes", d.ignoredDamageTypes(), warnings);
-		int cooldown = readInt(root, "cooldownTicks", d.cooldownTicks(), 0, Integer.MAX_VALUE, warnings);
-		boolean sameDimension = readBoolean(root, "sameDimensionOnly", d.sameDimensionOnly(), warnings);
-		boolean mobFallback = readBoolean(root, "mobFallback", d.mobFallback(), warnings);
-		int radius = readInt(root, "mobSearchRadius", d.mobSearchRadius(),
+		boolean enabled = readBoolean(root, rejected, "enabled", d.enabled(), warnings);
+		List<String> ignored = readIdList(root, rejected, "ignoredDamageTypes", d.ignoredDamageTypes(), warnings);
+		int cooldown = readInt(root, rejected, "cooldownTicks", d.cooldownTicks(), 0, Integer.MAX_VALUE, warnings);
+		boolean sameDimension = readBoolean(root, rejected, "sameDimensionOnly", d.sameDimensionOnly(), warnings);
+		boolean mobFallback = readBoolean(root, rejected, "mobFallback", d.mobFallback(), warnings);
+		int radius = readInt(root, rejected, "mobSearchRadius", d.mobSearchRadius(),
 				SwapConfig.MIN_MOB_SEARCH_RADIUS, SwapConfig.MAX_MOB_SEARCH_RADIUS, warnings);
-		boolean keepFacing = readBoolean(root, "keepFacing", d.keepFacing(), warnings);
-		boolean chat = readBoolean(root, "chatMessages", d.chatMessages(), warnings);
-		boolean logging = readBoolean(root, "logging", d.logging(), warnings);
+		boolean keepFacing = readBoolean(root, rejected, "keepFacing", d.keepFacing(), warnings);
+		boolean chat = readBoolean(root, rejected, "chatMessages", d.chatMessages(), warnings);
+		boolean logging = readBoolean(root, rejected, "logging", d.logging(), warnings);
 		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, keepFacing, chat, logging);
 	}
 
-	private static boolean readBoolean(JsonObject root, String key, boolean fallback, List<String> warnings) {
+	private static boolean readBoolean(JsonObject root, Set<String> rejected, String key, boolean fallback, List<String> warnings) {
 		JsonElement value = root.get(key);
 		if (value == null || value.isJsonNull()) {
 			return fallback;
@@ -139,10 +149,11 @@ final class ConfigFile {
 			return p.getAsBoolean();
 		}
 		warnings.add(key + ": expected true or false, got " + value + "; using the default " + fallback);
+		rejected.add(key);
 		return fallback;
 	}
 
-	private static int readInt(JsonObject root, String key, int fallback, int min, int max, List<String> warnings) {
+	private static int readInt(JsonObject root, Set<String> rejected, String key, int fallback, int min, int max, List<String> warnings) {
 		JsonElement value = root.get(key);
 		if (value == null || value.isJsonNull()) {
 			return fallback;
@@ -150,6 +161,7 @@ final class ConfigFile {
 		Integer number = asInt(value);
 		if (number == null) {
 			warnings.add(key + ": expected a whole number, got " + value + "; using the default " + fallback);
+			rejected.add(key);
 			return fallback;
 		}
 		int clamped = Math.max(min, Math.min(max, number));
@@ -171,7 +183,7 @@ final class ConfigFile {
 		return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, d));
 	}
 
-	private static List<String> readIdList(JsonObject root, String key, List<String> fallback, List<String> warnings) {
+	private static List<String> readIdList(JsonObject root, Set<String> rejected, String key, List<String> fallback, List<String> warnings) {
 		JsonElement value = root.get(key);
 		// An explicit null is treated like a missing key, not like [] (which means "nothing is ignored").
 		if (value == null || value.isJsonNull()) {
@@ -179,6 +191,7 @@ final class ConfigFile {
 		}
 		if (!value.isJsonArray()) {
 			warnings.add(key + ": expected a list like [\"minecraft:drown\"], got " + value + "; using the default " + fallback);
+			rejected.add(key);
 			return fallback;
 		}
 		List<String> raw = new ArrayList<>();
@@ -194,8 +207,16 @@ final class ConfigFile {
 
 	/** The file text for {@code config}: every key, in a fixed order, each with a {@code _help} line. */
 	static String render(SwapConfig config) {
+		return render(config, new JsonObject(), Set.of());
+	}
+
+	/**
+	 * Like {@link #render(SwapConfig)}, but keeps what the owner wrote in {@code original}: the values of
+	 * the {@code rejected} keys as they were, and unknown keys and own {@code _} comments at the end.
+	 */
+	static String render(SwapConfig config, JsonObject original, Set<String> rejected) {
 		JsonObject out = new JsonObject();
-		out.addProperty("_help", "Damage Player Swap config. Read when the server starts.");
+		out.addProperty("_help", "Damage Player Swap config. Read when the game (single player) or the server starts.");
 		out.addProperty("configVersion", CONFIG_VERSION);
 		add(out, "enabled", new JsonPrimitive(config.enabled()));
 		JsonArray ignored = new JsonArray();
@@ -208,6 +229,16 @@ final class ConfigFile {
 		add(out, "keepFacing", new JsonPrimitive(config.keepFacing()));
 		add(out, "chatMessages", new JsonPrimitive(config.chatMessages()));
 		add(out, "logging", new JsonPrimitive(config.logging()));
+		for (String key : rejected) {
+			if (original.has(key)) {
+				out.add(key, original.get(key));
+			}
+		}
+		for (Map.Entry<String, JsonElement> e : original.entrySet()) {
+			if (!out.has(e.getKey()) && !e.getKey().equals("_help") && !e.getKey().startsWith("_help_")) {
+				out.add(e.getKey(), e.getValue());
+			}
+		}
 		Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 		return gson.toJson(out) + "\n";
 	}
@@ -218,8 +249,7 @@ final class ConfigFile {
 	}
 
 	/** Writes the normalized file unless it already says exactly that. Failures only warn. */
-	private static void writeIfChanged(Path path, SwapConfig config, String oldText, List<String> warnings) {
-		String text = render(config);
+	private static void writeIfChanged(Path path, String text, String oldText, List<String> warnings) {
 		if (text.equals(oldText)) {
 			return;
 		}
