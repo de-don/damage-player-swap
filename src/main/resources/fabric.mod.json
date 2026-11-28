@@ -1,0 +1,28 @@
+{
+	"schemaVersion": 1,
+	"id": "damageplayerswap",
+	"version": "${version}",
+	"name": "Damage Player Swap",
+	"description": "Every time a player takes damage, they swap places with a random other player. In single player, with a random nearby mob.",
+	"authors": [
+		"denis"
+	],
+	"contact": {
+		"homepage": "https://github.com/de-don/damageplayerswap",
+		"sources": "https://github.com/de-don/damageplayerswap",
+		"issues": "https://github.com/de-don/damageplayerswap/issues"
+	},
+	"license": "CC0-1.0",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"io.github.dedon.damageplayerswap.DamagePlayerSwap"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.1.2",
+		"java": ">=25",
+		"fabric-api": ">=0.154.0+26.1.2"
+	}
+}
