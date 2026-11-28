@@ -1,0 +1,16 @@
+{
+	"schemaVersion": 1,
+	"id": "damageplayerswap-gametest",
+	"version": "1.0.0",
+	"name": "Damage Player Swap gametests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-gametest": [
+			"io.github.dedon.damageplayerswap.SwapGameTest"
+		]
+	},
+	"depends": {
+		"damageplayerswap": "*",
+		"fabric-gametest-api-v1": "*"
+	}
+}

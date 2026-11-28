@@ -1,0 +1,166 @@
+package io.github.dedon.damageplayerswap;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ConfigFileTest {
+	@TempDir
+	Path dir;
+
+	private Path file() {
+		return dir.resolve("config").resolve(ConfigFile.FILE_NAME);
+	}
+
+	private ConfigFile.Result loadText(String json) throws Exception {
+		Files.createDirectories(file().getParent());
+		Files.writeString(file(), json, StandardCharsets.UTF_8);
+		return ConfigFile.load(file());
+	}
+
+	@Test
+	void defaultsMatchTheDesign() {
+		SwapConfig d = SwapConfig.DEFAULTS;
+		assertTrue(d.enabled());
+		assertEquals(List.of("#damageplayerswap:ignored"), d.ignoredDamageTypes());
+		assertEquals(20, d.cooldownTicks());
+		assertFalse(d.sameDimensionOnly());
+		assertTrue(d.mobFallback());
+		assertEquals(64, d.mobSearchRadius());
+		assertTrue(d.keepFacing());
+		assertTrue(d.chatMessages());
+		assertTrue(d.logging());
+	}
+
+	@Test
+	void missingFileGivesDefaultsAndIsCreated() throws Exception {
+		ConfigFile.Result result = ConfigFile.load(file());
+		assertNull(result.error());
+		assertEquals(SwapConfig.DEFAULTS, result.config());
+		assertTrue(result.warnings().isEmpty(), result.warnings().toString());
+		assertTrue(Files.exists(file()));
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"configVersion\": 1"), text);
+		assertTrue(text.contains("\"#damageplayerswap:ignored\""), text);
+	}
+
+	@Test
+	void writtenFileReadsBackUnchanged() throws Exception {
+		ConfigFile.load(file());
+		String first = Files.readString(file());
+		ConfigFile.Result again = ConfigFile.load(file());
+		assertEquals(SwapConfig.DEFAULTS, again.config());
+		assertTrue(again.warnings().isEmpty(), again.warnings().toString());
+		assertEquals(first, Files.readString(file()));
+	}
+
+	@Test
+	void valuesAreReadAndRoundTrip() throws Exception {
+		ConfigFile.Result result = loadText("""
+				{"configVersion": 1, "enabled": false, "ignoredDamageTypes": ["minecraft:fall"], "cooldownTicks": 0,
+				 "sameDimensionOnly": true, "mobFallback": false, "mobSearchRadius": 16, "keepFacing": false,
+				 "chatMessages": false, "logging": false}""");
+		SwapConfig expected = new SwapConfig(false, List.of("minecraft:fall"), 0, true, false, 16, false, false, false);
+		assertNull(result.error());
+		assertEquals(expected, result.config());
+		assertTrue(result.warnings().isEmpty(), result.warnings().toString());
+		assertEquals(expected, ConfigFile.load(file()).config());
+	}
+
+	@Test
+	void damageTypeListIsNormalizedAndWrittenBack() throws Exception {
+		ConfigFile.Result result = loadText("{\"ignoredDamageTypes\": [\" Drown \", \"#minecraft:IS_FIRE\", \"drown\", \"\", \"# \"]}");
+		assertEquals(List.of("minecraft:drown", "#minecraft:is_fire"), result.config().ignoredDamageTypes());
+		assertTrue(Files.readString(file()).contains("\"minecraft:drown\""));
+	}
+
+	@Test
+	void emptyListMeansNothingIsIgnoredButNullMeansDefault() throws Exception {
+		assertEquals(List.of(), loadText("{\"ignoredDamageTypes\": []}").config().ignoredDamageTypes());
+		assertEquals(SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES, loadText("{\"ignoredDamageTypes\": null}").config().ignoredDamageTypes());
+	}
+
+	@Test
+	void outOfRangeValuesAreClampedWithAWarning() throws Exception {
+		ConfigFile.Result result = loadText("{\"cooldownTicks\": -5, \"mobSearchRadius\": 100000}");
+		assertEquals(0, result.config().cooldownTicks());
+		assertEquals(SwapConfig.MAX_MOB_SEARCH_RADIUS, result.config().mobSearchRadius());
+		assertEquals(2, result.warnings().size(), result.warnings().toString());
+		assertEquals(SwapConfig.MIN_MOB_SEARCH_RADIUS, loadText("{\"mobSearchRadius\": 0}").config().mobSearchRadius());
+	}
+
+	@Test
+	void aWrongKeyFallsBackAloneTheRestStillCounts() throws Exception {
+		ConfigFile.Result result = loadText("""
+				{"enabled": "yes", "cooldownTicks": 2.5, "ignoredDamageTypes": "minecraft:fall",
+				 "keepFacing": false, "sameDimensionOnly": true}""");
+		assertNull(result.error());
+		SwapConfig c = result.config();
+		assertTrue(c.enabled());
+		assertEquals(SwapConfig.DEFAULT_COOLDOWN_TICKS, c.cooldownTicks());
+		assertEquals(SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES, c.ignoredDamageTypes());
+		assertFalse(c.keepFacing());
+		assertTrue(c.sameDimensionOnly());
+		assertEquals(3, result.warnings().size(), result.warnings().toString());
+	}
+
+	@Test
+	void nonStringListEntriesAreDroppedWithAWarning() throws Exception {
+		ConfigFile.Result result = loadText("{\"ignoredDamageTypes\": [\"minecraft:fall\", 5, null]}");
+		assertEquals(List.of("minecraft:fall"), result.config().ignoredDamageTypes());
+		assertEquals(2, result.warnings().size(), result.warnings().toString());
+	}
+
+	@Test
+	void unknownKeysAreWarnedAboutCommentsAreNot() throws Exception {
+		ConfigFile.Result result = loadText("{\"_note\": \"hi\", \"enabeld\": false}");
+		assertEquals(1, result.warnings().size(), result.warnings().toString());
+		assertTrue(result.warnings().get(0).startsWith("enabeld"));
+		assertTrue(result.config().enabled());
+	}
+
+	@Test
+	void brokenFileGivesDefaultsAnErrorAndIsLeftAlone() throws Exception {
+		String broken = "{\"enabled\": false, \"cooldownTicks\": ";
+		ConfigFile.Result result = loadText(broken);
+		assertNotNull(result.error());
+		assertEquals(SwapConfig.DEFAULTS, result.config());
+		assertEquals(broken, Files.readString(file()), "the owner's file must not be overwritten");
+	}
+
+	@Test
+	void nonObjectFileIsAnError() throws Exception {
+		assertNotNull(loadText("[1, 2]").error());
+		assertNotNull(loadText("").error());
+		assertNotNull(loadText("true").error());
+	}
+
+	@Test
+	void fileFromANewerVersionIsReadButNotRewritten() throws Exception {
+		String newer = "{\"configVersion\": 99, \"cooldownTicks\": 5, \"someFutureKey\": 1}";
+		ConfigFile.Result result = loadText(newer);
+		assertNull(result.error());
+		assertEquals(5, result.config().cooldownTicks());
+		assertTrue(result.warnings().stream().anyMatch(w -> w.contains("newer")), result.warnings().toString());
+		assertEquals(newer, Files.readString(file()));
+	}
+
+	@Test
+	void missingKeysAreAddedToAnOlderFile() throws Exception {
+		loadText("{\"cooldownTicks\": 7}");
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"cooldownTicks\": 7"), text);
+		assertTrue(text.contains("\"keepFacing\": true"), text);
+		assertTrue(text.contains("\"configVersion\": 1"), text);
+	}
+}

@@ -1,0 +1,245 @@
+package io.github.dedon.damageplayerswap;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Reads and writes {@code config/damageplayerswap.json}. No Minecraft classes, so it is unit-tested.
+ *
+ * <ul>
+ *   <li>Missing file: defaults, and the file is created.</li>
+ *   <li>File that is not valid JSON (or can't be read): defaults, {@link Result#error()} says why, and the
+ *       file is left untouched so the owner can fix it. The caller logs this loudly.</li>
+ *   <li>Valid JSON: every key is read on its own. A key with the wrong type or a value out of range falls
+ *       back to its default (or is clamped) with a warning; the rest of the file still counts. Unknown keys
+ *       are warned about. Keys starting with {@code _} are comments.</li>
+ *   <li>The normalized result is written back (only if the text changed), so new keys appear with their
+ *       defaults and typos like {@code "Drown"} become {@code "minecraft:drown"}. A file from a newer mod
+ *       version ({@code configVersion} above {@link #CONFIG_VERSION}) is read but never rewritten.</li>
+ * </ul>
+ */
+final class ConfigFile {
+	/** Version of the file layout. 1: mod 0.1.0. */
+	static final int CONFIG_VERSION = 1;
+	static final String FILE_NAME = DamagePlayerSwap.MOD_ID + ".json";
+
+	private static final Map<String, String> HELP = Map.of(
+			"enabled", "Master switch. false = taking damage never swaps anybody.",
+			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds drowning, starving, freezing, suffocation in a wall, cramming, the void, the world border, /kill, burning (on_fire) and drying out; a datapack can change it. Use [] to let every damage type cause swaps.",
+			"cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown.",
+			"sameDimensionOnly", "Only swap with players in the same dimension.",
+			"mobFallback", "When no other player can be swapped with, swap with a random nearby mob instead (makes the mod work in single player).",
+			"mobSearchRadius", "How far to look for a mob for the mob fallback, in blocks (" + SwapConfig.MIN_MOB_SEARCH_RADIUS + ".." + SwapConfig.MAX_MOB_SEARCH_RADIUS + ").",
+			"keepFacing", "Each swapped entity keeps looking where it looked. false = each takes over the other's view direction.",
+			"chatMessages", "Tell the swapped players what happened.",
+			"logging", "Write every swap to the server log.");
+
+	private static final Set<String> KEYS = Set.of("configVersion", "enabled", "ignoredDamageTypes", "cooldownTicks",
+			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "keepFacing", "chatMessages", "logging");
+
+	/**
+	 * @param config   the settings to use (defaults if the file was unusable)
+	 * @param warnings non-fatal problems, one line each
+	 * @param error    null, or why the file could not be used at all
+	 */
+	record Result(SwapConfig config, List<String> warnings, String error) {
+	}
+
+	private ConfigFile() {
+	}
+
+	static Result load(Path path) {
+		List<String> warnings = new ArrayList<>();
+		if (!Files.exists(path)) {
+			writeIfChanged(path, SwapConfig.DEFAULTS, null, warnings);
+			return new Result(SwapConfig.DEFAULTS, warnings, null);
+		}
+		String text;
+		JsonObject root;
+		try {
+			text = Files.readString(path, StandardCharsets.UTF_8);
+			JsonElement parsed = JsonParser.parseString(text);
+			if (!parsed.isJsonObject()) {
+				return new Result(SwapConfig.DEFAULTS, warnings, "the file must hold one JSON object { ... }");
+			}
+			root = parsed.getAsJsonObject();
+		} catch (Exception e) {
+			// Gson's JsonParseException, IOException, a non-UTF-8 file, ...
+			String message = e.getMessage();
+			return new Result(SwapConfig.DEFAULTS, warnings, message != null ? message : e.toString());
+		}
+
+		int version = readVersion(root, warnings);
+		SwapConfig config = parse(root, warnings);
+		if (version > CONFIG_VERSION) {
+			warnings.add("configVersion " + version + " was written by a newer version of the mod (this one writes "
+					+ CONFIG_VERSION + "); known keys are used and the file is not rewritten");
+		} else {
+			writeIfChanged(path, config, text, warnings);
+		}
+		return new Result(config, warnings, null);
+	}
+
+	private static int readVersion(JsonObject root, List<String> warnings) {
+		JsonElement value = root.get("configVersion");
+		if (value == null) {
+			return CONFIG_VERSION; // nothing older exists yet
+		}
+		Integer version = asInt(value);
+		if (version == null) {
+			warnings.add("configVersion: expected a whole number, got " + value + "; treated as " + CONFIG_VERSION);
+			return CONFIG_VERSION;
+		}
+		return version;
+	}
+
+	/** Reads every known key on its own, falling back to the default for keys that are missing or wrong. */
+	static SwapConfig parse(JsonObject root, List<String> warnings) {
+		SwapConfig d = SwapConfig.DEFAULTS;
+		for (String key : root.keySet()) {
+			if (!key.startsWith("_") && !KEYS.contains(key)) {
+				warnings.add(key + ": unknown setting, ignored");
+			}
+		}
+		boolean enabled = readBoolean(root, "enabled", d.enabled(), warnings);
+		List<String> ignored = readIdList(root, "ignoredDamageTypes", d.ignoredDamageTypes(), warnings);
+		int cooldown = readInt(root, "cooldownTicks", d.cooldownTicks(), 0, Integer.MAX_VALUE, warnings);
+		boolean sameDimension = readBoolean(root, "sameDimensionOnly", d.sameDimensionOnly(), warnings);
+		boolean mobFallback = readBoolean(root, "mobFallback", d.mobFallback(), warnings);
+		int radius = readInt(root, "mobSearchRadius", d.mobSearchRadius(),
+				SwapConfig.MIN_MOB_SEARCH_RADIUS, SwapConfig.MAX_MOB_SEARCH_RADIUS, warnings);
+		boolean keepFacing = readBoolean(root, "keepFacing", d.keepFacing(), warnings);
+		boolean chat = readBoolean(root, "chatMessages", d.chatMessages(), warnings);
+		boolean logging = readBoolean(root, "logging", d.logging(), warnings);
+		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, keepFacing, chat, logging);
+	}
+
+	private static boolean readBoolean(JsonObject root, String key, boolean fallback, List<String> warnings) {
+		JsonElement value = root.get(key);
+		if (value == null || value.isJsonNull()) {
+			return fallback;
+		}
+		if (value instanceof JsonPrimitive p && p.isBoolean()) {
+			return p.getAsBoolean();
+		}
+		warnings.add(key + ": expected true or false, got " + value + "; using the default " + fallback);
+		return fallback;
+	}
+
+	private static int readInt(JsonObject root, String key, int fallback, int min, int max, List<String> warnings) {
+		JsonElement value = root.get(key);
+		if (value == null || value.isJsonNull()) {
+			return fallback;
+		}
+		Integer number = asInt(value);
+		if (number == null) {
+			warnings.add(key + ": expected a whole number, got " + value + "; using the default " + fallback);
+			return fallback;
+		}
+		int clamped = Math.max(min, Math.min(max, number));
+		if (clamped != number) {
+			warnings.add(key + ": " + number + " is out of range " + min + ".." + max + "; using " + clamped);
+		}
+		return clamped;
+	}
+
+	/** A whole JSON number as an int (saturated to the int range), or null if it isn't one. */
+	private static Integer asInt(JsonElement value) {
+		if (!(value instanceof JsonPrimitive p) || !p.isNumber()) {
+			return null;
+		}
+		double d = p.getAsDouble();
+		if (!Double.isFinite(d) || d != Math.rint(d)) {
+			return null;
+		}
+		return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, d));
+	}
+
+	private static List<String> readIdList(JsonObject root, String key, List<String> fallback, List<String> warnings) {
+		JsonElement value = root.get(key);
+		// An explicit null is treated like a missing key, not like [] (which means "nothing is ignored").
+		if (value == null || value.isJsonNull()) {
+			return fallback;
+		}
+		if (!value.isJsonArray()) {
+			warnings.add(key + ": expected a list like [\"minecraft:drown\"], got " + value + "; using the default " + fallback);
+			return fallback;
+		}
+		List<String> raw = new ArrayList<>();
+		for (JsonElement entry : value.getAsJsonArray()) {
+			if (entry instanceof JsonPrimitive p && p.isString()) {
+				raw.add(p.getAsString());
+			} else {
+				warnings.add(key + ": entry " + entry + " is not a string, ignored");
+			}
+		}
+		return IdFilter.normalize(raw);
+	}
+
+	/** The file text for {@code config}: every key, in a fixed order, each with a {@code _help} line. */
+	static String render(SwapConfig config) {
+		JsonObject out = new JsonObject();
+		out.addProperty("_help", "Damage Player Swap config. Read when the server starts.");
+		out.addProperty("configVersion", CONFIG_VERSION);
+		add(out, "enabled", new JsonPrimitive(config.enabled()));
+		JsonArray ignored = new JsonArray();
+		config.ignoredDamageTypes().forEach(ignored::add);
+		add(out, "ignoredDamageTypes", ignored);
+		add(out, "cooldownTicks", new JsonPrimitive(config.cooldownTicks()));
+		add(out, "sameDimensionOnly", new JsonPrimitive(config.sameDimensionOnly()));
+		add(out, "mobFallback", new JsonPrimitive(config.mobFallback()));
+		add(out, "mobSearchRadius", new JsonPrimitive(config.mobSearchRadius()));
+		add(out, "keepFacing", new JsonPrimitive(config.keepFacing()));
+		add(out, "chatMessages", new JsonPrimitive(config.chatMessages()));
+		add(out, "logging", new JsonPrimitive(config.logging()));
+		Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+		return gson.toJson(out) + "\n";
+	}
+
+	private static void add(JsonObject out, String key, JsonElement value) {
+		out.addProperty("_help_" + key, HELP.get(key));
+		out.add(key, value);
+	}
+
+	/** Writes the normalized file unless it already says exactly that. Failures only warn. */
+	private static void writeIfChanged(Path path, SwapConfig config, String oldText, List<String> warnings) {
+		String text = render(config);
+		if (text.equals(oldText)) {
+			return;
+		}
+		try {
+			Path dir = path.toAbsolutePath().getParent();
+			Files.createDirectories(dir);
+			// Write a temp file and move it over, so a crash mid-write never leaves half a config behind.
+			Path tmp = Files.createTempFile(dir, FILE_NAME, ".tmp");
+			try {
+				Files.writeString(tmp, text, StandardCharsets.UTF_8);
+				try {
+					Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+				} catch (AtomicMoveNotSupportedException e) {
+					Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+				}
+			} finally {
+				Files.deleteIfExists(tmp);
+			}
+		} catch (IOException e) {
+			warnings.add("could not write " + path + ": " + e);
+		}
+	}
+}
