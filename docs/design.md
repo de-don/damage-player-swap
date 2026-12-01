@@ -64,7 +64,9 @@ Damage type filter works like in the sister mod damageblockswap (ids and #tags, 
   it nothing changes: servers need nothing on the clients, vanilla clients join as before.
 - Settings screen drawn by Cloth Config, opened from Mod Menu's "Config" button or with a key binding
   (unbound by default). Both libraries are optional (`suggests`); without Cloth there is no screen and no
-  crash (the key binding then says so in the chat), without Mod Menu only the key binding opens it.
+  crash (the key binding then says so in the chat), without Mod Menu only the key binding opens it. A
+  Cloth build made for an older Minecraft that would crash this one when the screen closes counts as no
+  Cloth (the chat names its version).
 - The screen shows every config key (labels and tooltips en_us + ru_ru) and edits this game's
   `config/damageplayerswap.json`. In single player (or a LAN world this game hosts) saving applies the
   settings at once, like `/dps reload`. On someone else's server it says that the server's own config and

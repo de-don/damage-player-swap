@@ -27,6 +27,8 @@
 	"damageplayerswap.config.remote": "You are playing on a server: its own config file and /dps decide how swaps work there. Here you only change the settings of your single player worlds.",
 	"damageplayerswap.config.save_failed": "Damage Player Swap: the settings could not be saved: %s",
 	"damageplayerswap.config.no_cloth": "Install Cloth Config to open the Damage Player Swap settings. Without it, edit config/damageplayerswap.json and use /dps reload.",
+	"damageplayerswap.config.old_cloth": "The installed Cloth Config %s is made for an older Minecraft and would crash this game when the Damage Player Swap settings close. Install a Cloth Config build for this Minecraft version, or edit config/damageplayerswap.json and use /dps reload.",
+	"damageplayerswap.config.saved_with_warnings": "Damage Player Swap: settings saved and applied with %s warning(s), e.g. a damage type that does not exist; see the log.",
 	"damageplayerswap.config.enabled": "Enabled",
 	"damageplayerswap.config.enabled.tooltip": "Main switch. Off = taking damage never swaps anybody.",
 	"damageplayerswap.config.ignoredDamageTypes": "Damage types that don't swap",

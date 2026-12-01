@@ -269,6 +269,15 @@ final class ConfigFile {
 	 * @return null when written, otherwise why not (the file is then unchanged)
 	 */
 	static String save(Path path, SwapConfig config) {
+		return save(path, config, new ArrayList<>());
+	}
+
+	/**
+	 * Like {@link #save(Path, SwapConfig)}; also adds a warning to {@code warnings} for what the owner may
+	 * not expect: a file from a newer mod version gets this version's {@code configVersion}, and a file
+	 * that could not be read was moved to {@link #brokenCopy}.
+	 */
+	static String save(Path path, SwapConfig config, List<String> warnings) {
 		JsonObject original = new JsonObject();
 		try {
 			if (Files.exists(path)) {
@@ -280,8 +289,14 @@ final class ConfigFile {
 				}
 				if (parsed != null && parsed.isJsonObject()) {
 					original = parsed.getAsJsonObject();
+					Integer version = original.has("configVersion") ? asInt(original.get("configVersion")) : null;
+					if (version != null && version > CONFIG_VERSION) {
+						warnings.add("configVersion " + version + " was written by a newer version of the mod; the file is"
+								+ " now written as configVersion " + CONFIG_VERSION + " (its unknown keys are kept)");
+					}
 				} else {
 					Files.copy(path, brokenCopy(path), StandardCopyOption.REPLACE_EXISTING);
+					warnings.add("the old file could not be read and was kept as " + brokenCopy(path).getFileName());
 				}
 			}
 			write(path, render(config, original, Set.of()));

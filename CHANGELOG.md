@@ -17,7 +17,12 @@
   binding (Options, Controls, "Damage Player Swap settings"; no key by default).
 - In single player (or a LAN world you host) saving applies the settings at once, like `/dps reload`. On
   someone else's server the screen says that the server's own config counts there; it only changes the
-  local file.
+  local file. Values that are not usable (a damage type that does not exist, ...) are reported in the
+  chat with the number of warnings; details in the log. Every single player world reads the config file
+  when it starts.
+- On Minecraft 26.2 and 26.3 the screen is not opened with a Cloth Config made for 26.1 (it would crash
+  the game when the screen closes); the chat says why. Cloth Config and Mod Menu need builds for your
+  Minecraft version.
 - Still a server-side mod: servers need nothing on the clients, vanilla clients join as before, and
   without Cloth Config or Mod Menu the mod runs as before (no screen, no crash). CI also runs the
   gametests on a server without them.

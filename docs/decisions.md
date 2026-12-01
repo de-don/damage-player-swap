@@ -636,9 +636,9 @@ follows.
 - Both are compile-time only, and the same builds are used for every version (as in damageblockswap, whose
   CI compiles its client code against them on 26.1-26.3). Their own `fabric.mod.json` accept every version
   of the matrix: Mod Menu 18.0.0 `"minecraft": ">1.26-"`, Cloth 26.1.154 `">=26.1-"`.
-- The client code compiles against them on all five versions (local matrix below). Whether these builds
-  *run* on a 26.2/26.3 client is the player's install, not this jar's: if a Cloth or Mod Menu build fails
-  there, it fails on its own; our code only calls Cloth after `isModLoaded`, and only stable API.
+- The client code compiles against them on all five versions (local matrix below). **Corrected in the
+  review fixes:** they do not *run* on 26.2/26.3 (both call `Minecraft.setScreen`, gone in 26.2), so the
+  "accept every version" above only means the loader lets them in; see "Step 6 review fixes".
 - **Not checked:** whether newer Mod Menu / Cloth builds exist for 26.2/26.3. Reading their Maven
   metadata was not allowed in this environment (no network for anything but Gradle). Bumping Cloth needs
   the save order re-checked (below).
@@ -650,8 +650,8 @@ follows.
   with the file's limits for `cooldownTicks` (>= 0) and `mobSearchRadius` (1..256), a string list for
   `ignoredDamageTypes`. Defaults from `SwapConfig.DEFAULTS`. Labels and tooltips translatable (en_us,
   ru_ru); a unit test checks both files have every key.
-- **Save:** Cloth calls the entries' save consumers, then the saving runnable (damageblockswap checked the
-  order in `AbstractConfigScreen.saveAll` of 26.1.154), which builds one `SwapConfig` and calls the new
+- **Save:** the saving runnable reads every entry's `getValue()` (since the review fixes; before, it relied
+  on Cloth calling the save consumers first), builds one `SwapConfig` and calls the new
   public `ConfigAccess.save`: values normalized/clamped like the file's, written with `ConfigFile.save`,
   then applied:
   - a single player world (or a LAN world this game hosts; `getSingleplayerServer() != null`):
@@ -722,3 +722,85 @@ follows.
 - `./gradlew build -Pminecraft_version=X -Pfabric_api_version=Y` on 26.1, 26.1.1, 26.1.2 (0.155.3+26.1.2),
   26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all five built (client code included), 72 unit tests and
   48 gametests passed on each. `runGameTest -PnoClientLibs` passed on 26.1.2, 26.2 and 26.3.
+
+## Step 6 review fixes
+
+### Cloth 26.1 on Minecraft 26.2/26.3 (high 1)
+- **Problem (confirmed with javap):** Cloth 26.1.154 calls `Minecraft.setScreen(Screen)` in
+  `AbstractConfigScreen.quit` and `QuitSaveConsumer`; 26.2 and 26.3 have no such method (only
+  `setScreenAndShow`, and `Gui.setScreen`). Cloth declares `"minecraft": ">=26.1-"`, so the loader accepts
+  it there, our `ScreenOpener` opens the screen, and Esc or Save throws `NoSuchMethodError`.
+- **What:** a runtime check before anything touches Cloth: `DamagePlayerSwapClient.clothProblem()` asks
+  the pure `ClothCompatibility.usable(clothVersion, minecraftHasSetScreen)` (unit-tested). Without
+  `Minecraft.setScreen` a Cloth whose version starts below 26.2 is refused: the key binding writes
+  `config.old_cloth` (with the Cloth version) in the chat instead of opening the screen, and
+  `ModMenuIntegration` returns Mod Menu's default factory (no "Config" button), like without Cloth.
+  `setScreen` is looked up by reflection, so one jar answers correctly on every version. A version that
+  does not start with two numbers is not judged (only the known bad builds are refused).
+- **Alternative: `"breaks": {"cloth-config": "<26.2-"}` in the 26.2/26.3 jars** (filled in by
+  `processResources`). Rejected: `breaks` stops the whole game from starting, while Cloth 26.1 may be
+  installed for other mods whose screens the player never opens, and our swaps need no Cloth at all. The
+  runtime check keeps the game running and says what is wrong.
+- **Mod Menu 18.0.0** also calls `Minecraft.setScreen` (`ModMenuButtonWidget`, `MixinPauseScreen`). That
+  breaks Mod Menu itself on 26.2+, whatever this mod does; nothing to guard here. README and
+  `gradle.properties` now say both builds are for 26.1.x only.
+- **Not verified:** whether Cloth/Mod Menu builds for 26.2/26.3 exist and run with our screen (no client
+  was started, no network for their Maven metadata). The version rule assumes Cloth keeps naming builds
+  after the Minecraft version, as 26.1.154 does.
+
+### Save no longer depends on Cloth's call order (medium 2)
+- **What:** the entries are kept in a map; the saving runnable builds the `SwapConfig` from their
+  `getValue()` (`ValueHolder.getValue`, checked with javap on `BooleanListEntry`, `IntegerListEntry`,
+  `AbstractListListEntry`). No save consumers any more (`AbstractConfigEntry.save` skips a null one,
+  checked in the bytecode). The player's Cloth build may differ from the one compiled against, so the
+  order of save consumers and runnable no longer matters, and the "re-check before bumping" note in
+  `gradle.properties` is gone.
+
+### Saving while a single player world closes (medium 3)
+- **What, two parts:**
+  - `ConfigAccess.save` sends the reload to the integrated server only while `server.isRunning()`;
+    otherwise it reads the file right away (`loadConfig`), as on the title screen.
+  - `SERVER_STARTING` reads the file again for every non-dedicated (integrated) server, so a save that
+    raced with closing the world (the server's queue is dropped after `isRunning` turned false) is used by
+    the next world. `SERVER_STARTING`, `isDedicatedServer`, `isRunning` checked on 26.1-26.3 / every cached
+    fabric-lifecycle-events-v1. A dedicated server is unchanged (it read the file in `onInitialize`).
+- **Alternative:** set the static config straight from the render thread. Rejected for the reason in step 6
+  (it would skip the reload path and its log lines).
+
+### Warnings about the saved values in the chat (medium 4)
+- **What:** `ConfigAccess.save` takes an `IntConsumer`, called with the number of warnings when there are
+  any: the reload's (config entries matching no damage type, as `/dps reload` counts them) plus the save's
+  own (below). The screen hops back to the client thread (`minecraft.execute`) and shows
+  `config.saved_with_warnings` ("... saved and applied with N warning(s) ...; see the log"). Only the count
+  goes to the chat, like `/dps reload`'s reply; the lines are in the log.
+- `IdFilter.normalize` only drops blanks and duplicates (nothing a player would miss), so it gets no
+  warning; a malformed or unknown id is reported by the reload as before.
+
+### `ScreenOpener` uses the field's declared type (nit 5)
+- `Minecraft.class.getField("gui")`, `findVirtual(field.getType(), "setScreen", ...)`,
+  `unreflectGetter(field)`: a `Gui` subclass put there by another mod no longer breaks the lookup.
+
+### Saving over a newer file warns (nit 6)
+- `ConfigFile.save(path, config, warnings)` adds a warning when it rewrites a file with a higher
+  `configVersion` (and when it kept a broken file as `.broken`); `ConfigAccess` logs it and counts it in
+  the chat line above. The rewrite itself stays (step 6: saving is an explicit request). Unit tests.
+
+### Key order of the screen (nit 7)
+- New unit test `theScreenShowsTheKeysInTheFilesOrder`: the keys of `ConfigFile.render` (Gson keeps the
+  order) equal `ConfigScreenTexts.SETTINGS` as a list, not only as a set.
+
+### Test gaps named in the review
+- Added: unit test for `ConfigAccess.normalized` (the screen's normalization and clamping, split out of
+  `save` for it), `ClothCompatibilityTest`, the save-warning tests.
+- **Not added:** a gametest of the production broadcast path through `server.getPlayerList().getPlayers()`
+  with the `FakePlayer` filter. The chat gametests give their `SwapService` their own player list on
+  purpose: gametests run side by side on one server, and the real list would hold the other tests' mock
+  players (flaky counts). The production list function is one line (`getPlayers()` minus `FakePlayer`);
+  left as is.
+- **Not possible here:** running the client part (screen, Mod Menu, key binding, the no-Cloth and old-Cloth
+  branches): it needs a Minecraft client. Compiled on all five versions only.
+
+### Matrix run locally
+- `./gradlew build` and `./gradlew runGameTest -PnoClientLibs` with `-Pminecraft_version`/`-Pfabric_api_version`
+  as in CI on 26.1, 26.1.1, 26.1.2 (0.155.3+26.1.2), 26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all ten
+  runs passed, client code compiled on each, 48 gametests passed in every run, 81 unit tests passed.

@@ -15,61 +15,31 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.Map;
 
 /**
  * The Cloth Config settings screen: one entry per config key ({@link ConfigScreenTexts#SETTINGS}), editing
  * {@code config/damageplayerswap.json} of this game.
  *
- * <p>Links against Cloth Config, so it is only loaded after a check that Cloth is installed
- * ({@link ModMenuIntegration}, {@link DamagePlayerSwapClient}).
+ * <p>Links against Cloth Config, so it is only loaded after a check that a usable Cloth is installed
+ * ({@link ModMenuIntegration}, {@link DamagePlayerSwapClient#clothProblem}).
  *
  * <p>Saving writes the file and applies it ({@link ConfigAccess#save}): in a single player world (or a LAN
  * world this game hosts) on the running server, like {@code /dps reload}. On someone else's server the
  * screen says that the server's own config counts; saving there only changes this game's file.
+ *
+ * <p>The saved values are read from the entries themselves ({@code getValue()}) when Cloth runs the saving
+ * runnable, so nothing depends on the order in which Cloth calls save consumers and the saving runnable
+ * (the player's Cloth build may differ from the one this was compiled against).
  */
 final class ClothConfigScreen {
 	private ClothConfigScreen() {
 	}
 
-	/** The values on the screen; Cloth calls every entry's save consumer, then the saving runnable. */
-	private static final class Values {
-		boolean enabled;
-		List<String> ignoredDamageTypes;
-		int cooldownTicks;
-		boolean sameDimensionOnly;
-		boolean mobFallback;
-		int mobSearchRadius;
-		boolean safeMobSpotCheck;
-		boolean keepFacing;
-		boolean chatMessages;
-		boolean chatBroadcast;
-		boolean logging;
-
-		Values(SwapConfig c) {
-			enabled = c.enabled();
-			ignoredDamageTypes = c.ignoredDamageTypes();
-			cooldownTicks = c.cooldownTicks();
-			sameDimensionOnly = c.sameDimensionOnly();
-			mobFallback = c.mobFallback();
-			mobSearchRadius = c.mobSearchRadius();
-			safeMobSpotCheck = c.safeMobSpotCheck();
-			keepFacing = c.keepFacing();
-			chatMessages = c.chatMessages();
-			chatBroadcast = c.chatBroadcast();
-			logging = c.logging();
-		}
-
-		SwapConfig toConfig() {
-			return new SwapConfig(enabled, ignoredDamageTypes, cooldownTicks, sameDimensionOnly, mobFallback,
-					mobSearchRadius, safeMobSpotCheck, keepFacing, chatMessages, chatBroadcast, logging);
-		}
-	}
-
 	static Screen create(Screen parent) {
 		SwapConfig current = ConfigAccess.current();
-		Values values = new Values(current);
 		ConfigBuilder builder = ConfigBuilder.create()
 				.setParentScreen(parent)
 				.setTitle(Component.translatable(ConfigScreenTexts.TITLE));
@@ -82,53 +52,76 @@ final class ClothConfigScreen {
 		}
 		category.addEntry(entry.startTextDescription(
 				Component.translatable(ConfigScreenTexts.ABOUT).withStyle(ChatFormatting.GRAY)).build());
+		Map<String, AbstractConfigListEntry<?>> entries = new LinkedHashMap<>();
 		for (String setting : ConfigScreenTexts.SETTINGS) {
-			category.addEntry(entryFor(entry, setting, values));
+			AbstractConfigListEntry<?> built = entryFor(entry, setting, current);
+			entries.put(setting, built);
+			category.addEntry(built);
 		}
-		builder.setSavingRunnable(() -> save(values.toConfig()));
+		builder.setSavingRunnable(() -> save(toConfig(entries)));
 		return builder.build();
 	}
 
 	/** One entry per config key; a key without an entry here fails as soon as the screen opens. */
-	private static AbstractConfigListEntry<?> entryFor(ConfigEntryBuilder entry, String setting, Values v) {
+	private static AbstractConfigListEntry<?> entryFor(ConfigEntryBuilder entry, String setting, SwapConfig c) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return switch (setting) {
-			case "enabled" -> toggle(entry, setting, v.enabled, d.enabled(), x -> v.enabled = x);
-			case "ignoredDamageTypes" -> entry.startStrList(label(setting), new ArrayList<>(v.ignoredDamageTypes))
+			case "enabled" -> toggle(entry, setting, c.enabled(), d.enabled());
+			case "ignoredDamageTypes" -> entry.startStrList(label(setting), new ArrayList<>(c.ignoredDamageTypes()))
 					.setDefaultValue(new ArrayList<>(d.ignoredDamageTypes()))
 					.setTooltip(tooltip(setting))
-					.setSaveConsumer(x -> v.ignoredDamageTypes = List.copyOf(x))
 					.build();
-			case "cooldownTicks" -> entry.startIntField(label(setting), v.cooldownTicks)
+			case "cooldownTicks" -> entry.startIntField(label(setting), c.cooldownTicks())
 					.setDefaultValue(d.cooldownTicks())
 					.setMin(0)
 					.setTooltip(tooltip(setting))
-					.setSaveConsumer(x -> v.cooldownTicks = x)
 					.build();
-			case "sameDimensionOnly" -> toggle(entry, setting, v.sameDimensionOnly, d.sameDimensionOnly(), x -> v.sameDimensionOnly = x);
-			case "mobFallback" -> toggle(entry, setting, v.mobFallback, d.mobFallback(), x -> v.mobFallback = x);
-			case "mobSearchRadius" -> entry.startIntField(label(setting), v.mobSearchRadius)
+			case "sameDimensionOnly" -> toggle(entry, setting, c.sameDimensionOnly(), d.sameDimensionOnly());
+			case "mobFallback" -> toggle(entry, setting, c.mobFallback(), d.mobFallback());
+			case "mobSearchRadius" -> entry.startIntField(label(setting), c.mobSearchRadius())
 					.setDefaultValue(d.mobSearchRadius())
 					.setMin(SwapConfig.MIN_MOB_SEARCH_RADIUS)
 					.setMax(SwapConfig.MAX_MOB_SEARCH_RADIUS)
 					.setTooltip(tooltip(setting))
-					.setSaveConsumer(x -> v.mobSearchRadius = x)
 					.build();
-			case "safeMobSpotCheck" -> toggle(entry, setting, v.safeMobSpotCheck, d.safeMobSpotCheck(), x -> v.safeMobSpotCheck = x);
-			case "keepFacing" -> toggle(entry, setting, v.keepFacing, d.keepFacing(), x -> v.keepFacing = x);
-			case "chatMessages" -> toggle(entry, setting, v.chatMessages, d.chatMessages(), x -> v.chatMessages = x);
-			case "chatBroadcast" -> toggle(entry, setting, v.chatBroadcast, d.chatBroadcast(), x -> v.chatBroadcast = x);
-			case "logging" -> toggle(entry, setting, v.logging, d.logging(), x -> v.logging = x);
+			case "safeMobSpotCheck" -> toggle(entry, setting, c.safeMobSpotCheck(), d.safeMobSpotCheck());
+			case "keepFacing" -> toggle(entry, setting, c.keepFacing(), d.keepFacing());
+			case "chatMessages" -> toggle(entry, setting, c.chatMessages(), d.chatMessages());
+			case "chatBroadcast" -> toggle(entry, setting, c.chatBroadcast(), d.chatBroadcast());
+			case "logging" -> toggle(entry, setting, c.logging(), d.logging());
 			default -> throw new IllegalStateException("No settings screen entry for config key " + setting);
 		};
 	}
 
+	/** The values on the screen right now (Cloth only runs the saving runnable when every entry is valid). */
+	private static SwapConfig toConfig(Map<String, AbstractConfigListEntry<?>> e) {
+		return new SwapConfig(bool(e, "enabled"), strings(e, "ignoredDamageTypes"), integer(e, "cooldownTicks"),
+				bool(e, "sameDimensionOnly"), bool(e, "mobFallback"), integer(e, "mobSearchRadius"),
+				bool(e, "safeMobSpotCheck"), bool(e, "keepFacing"), bool(e, "chatMessages"),
+				bool(e, "chatBroadcast"), bool(e, "logging"));
+	}
+
+	private static boolean bool(Map<String, AbstractConfigListEntry<?>> e, String setting) {
+		return (Boolean) e.get(setting).getValue();
+	}
+
+	private static int integer(Map<String, AbstractConfigListEntry<?>> e, String setting) {
+		return (Integer) e.get(setting).getValue();
+	}
+
+	private static List<String> strings(Map<String, AbstractConfigListEntry<?>> e, String setting) {
+		List<String> result = new ArrayList<>();
+		for (Object value : (List<?>) e.get(setting).getValue()) {
+			result.add(String.valueOf(value));
+		}
+		return List.copyOf(result);
+	}
+
 	private static AbstractConfigListEntry<?> toggle(ConfigEntryBuilder entry, String setting, boolean value,
-			boolean fallback, Consumer<Boolean> save) {
+			boolean fallback) {
 		return entry.startBooleanToggle(label(setting), value)
 				.setDefaultValue(fallback)
 				.setTooltip(tooltip(setting))
-				.setSaveConsumer(save)
 				.build();
 	}
 
@@ -140,14 +133,25 @@ final class ClothConfigScreen {
 		return Component.translatable(ConfigScreenTexts.tooltip(setting));
 	}
 
-	/** Writes and applies; a failure (also in the log) is shown in the chat if a world is open. */
+	/**
+	 * Writes and applies. A failure, or warnings about the saved values (an unknown damage type, ...), are
+	 * shown in the chat if a world is open; the details are in the log.
+	 */
 	private static void save(SwapConfig config) {
 		Minecraft minecraft = Minecraft.getInstance();
 		// The single player (or LAN host) server of this game, null otherwise.
-		String error = ConfigAccess.save(config, minecraft.getSingleplayerServer());
-		if (error != null && minecraft.player != null) {
-			minecraft.player.sendSystemMessage(
-					Component.translatable(ConfigScreenTexts.SAVE_FAILED, error).withStyle(ChatFormatting.RED));
+		String error = ConfigAccess.save(config, minecraft.getSingleplayerServer(),
+				warnings -> minecraft.execute(() -> tell(minecraft,
+						Component.translatable(ConfigScreenTexts.SAVED_WITH_WARNINGS, warnings)
+								.withStyle(ChatFormatting.YELLOW))));
+		if (error != null) {
+			tell(minecraft, Component.translatable(ConfigScreenTexts.SAVE_FAILED, error).withStyle(ChatFormatting.RED));
+		}
+	}
+
+	private static void tell(Minecraft minecraft, Component message) {
+		if (minecraft.player != null) {
+			minecraft.player.sendSystemMessage(message);
 		}
 	}
 

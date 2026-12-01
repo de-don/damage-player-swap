@@ -36,6 +36,14 @@ public class DamagePlayerSwap implements ModInitializer {
 		// The swaps themselves: same tick as the hit, after all entities and packets of the tick.
 		ServerTickEvents.END_SERVER_TICK.register(server -> service.endTick(server));
 
+		// Single player: the file is read again for every world, so it is the one source of truth even if a
+		// settings screen save could not reach a world that was closing (see ConfigAccess.save). A dedicated
+		// server read it in onInitialize just before.
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+			if (!server.isDedicatedServer()) {
+				loadConfig();
+			}
+		});
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			service.reset();
 			// The registries exist only now: report config entries that match no damage type.
@@ -65,8 +73,12 @@ public class DamagePlayerSwap implements ModInitializer {
 		return FabricLoader.getInstance().getConfigDir().resolve(ConfigFile.FILE_NAME);
 	}
 
-	/** Reads the config file at startup. An unusable file means defaults, and a log entry nobody can miss. */
-	static void loadConfig() {
+	/**
+	 * Reads the config file at startup. An unusable file means defaults, and a log entry nobody can miss.
+	 *
+	 * @return how many warnings were logged (an unusable file counts as one)
+	 */
+	static int loadConfig() {
 		Path path = configPath();
 		ConfigFile.Result result = readConfig(path);
 		if (result.error() != null) {
@@ -81,6 +93,7 @@ public class DamagePlayerSwap implements ModInitializer {
 					************************************************************""", path, result.error());
 		}
 		config = result.config();
+		return result.warnings().size() + (result.error() != null ? 1 : 0);
 	}
 
 	/**

@@ -27,6 +27,8 @@
 	"damageplayerswap.config.remote": "Вы играете на сервере: там правила обмена задают его собственный конфиг и /dps. Здесь меняются только настройки ваших одиночных миров.",
 	"damageplayerswap.config.save_failed": "Damage Player Swap: не удалось сохранить настройки: %s",
 	"damageplayerswap.config.no_cloth": "Чтобы открыть настройки Damage Player Swap, установите Cloth Config. Без него правьте config/damageplayerswap.json и выполняйте /dps reload.",
+	"damageplayerswap.config.old_cloth": "Установленный Cloth Config %s сделан для более старой версии Minecraft: при закрытии настроек Damage Player Swap игра бы вылетела. Установите сборку Cloth Config для этой версии Minecraft или правьте config/damageplayerswap.json и выполняйте /dps reload.",
+	"damageplayerswap.config.saved_with_warnings": "Damage Player Swap: настройки сохранены и применены, предупреждений: %s (например, несуществующий тип урона); подробности в логе.",
 	"damageplayerswap.config.enabled": "Включено",
 	"damageplayerswap.config.enabled.tooltip": "Главный переключатель. Выключено = урон никогда не меняет никого местами.",
 	"damageplayerswap.config.ignoredDamageTypes": "Урон, при котором обмена нет",

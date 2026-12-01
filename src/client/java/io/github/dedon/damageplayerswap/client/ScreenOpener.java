@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 
 /**
  * Opens a screen on every supported Minecraft version. Up to 26.1.2 it is {@code Minecraft.setScreen},
@@ -34,9 +35,11 @@ final class ScreenOpener {
 			try {
 				opener = lookup.findVirtual(Minecraft.class, "setScreen", type);
 			} catch (NoSuchMethodException e) {
-				Object gui = Minecraft.class.getField("gui").get(client);
-				MethodHandle onGui = lookup.findVirtual(gui.getClass(), "setScreen", type);
-				opener = MethodHandles.filterArguments(onGui, 0, lookup.findGetter(Minecraft.class, "gui", gui.getClass()));
+				// The declared type of the field (Gui), not the runtime class of its value: another mod may
+				// put a subclass there.
+				Field gui = Minecraft.class.getField("gui");
+				MethodHandle onGui = lookup.findVirtual(gui.getType(), "setScreen", type);
+				opener = MethodHandles.filterArguments(onGui, 0, lookup.unreflectGetter(gui));
 			}
 		}
 		return opener;

@@ -29,6 +29,13 @@ public final class ConfigScreenTexts {
 	public static final String SAVE_FAILED = P + "save_failed";
 	/** The key binding was pressed, but Cloth Config is not installed. */
 	public static final String NO_CLOTH = P + "no_cloth";
+	/**
+	 * The installed Cloth Config is made for an older Minecraft and would crash this one when the screen
+	 * closes ({@link ClothCompatibility}); argument: its version.
+	 */
+	public static final String OLD_CLOTH = P + "old_cloth";
+	/** Saved and applied, but with problems (unknown damage types, ...); argument: how many. */
+	public static final String SAVED_WITH_WARNINGS = P + "saved_with_warnings";
 	/** The key binding's name in Options, Controls. */
 	public static final String KEY_OPEN = "key." + DamagePlayerSwap.MOD_ID + ".settings";
 
@@ -45,7 +52,8 @@ public final class ConfigScreenTexts {
 
 	/** Every key above, for the language file test. */
 	static List<String> all() {
-		List<String> keys = new ArrayList<>(List.of(TITLE, CATEGORY, ABOUT, REMOTE, SAVE_FAILED, NO_CLOTH, KEY_OPEN));
+		List<String> keys = new ArrayList<>(List.of(TITLE, CATEGORY, ABOUT, REMOTE, SAVE_FAILED, NO_CLOTH, OLD_CLOTH,
+				SAVED_WITH_WARNINGS, KEY_OPEN));
 		for (String setting : SETTINGS) {
 			keys.add(label(setting));
 			keys.add(tooltip(setting));

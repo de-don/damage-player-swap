@@ -17,8 +17,12 @@ same tick, dimension included. Alone (or in single player) you swap with a rando
   Fabric API builds are refused by the loader with a message naming the version needed.
 - Java 25
 - Optional, client only, for the settings screen: [Cloth Config](https://modrinth.com/mod/cloth-config)
-  and [Mod Menu](https://modrinth.com/mod/modmenu) (built against Cloth Config 26.1.154 and Mod Menu
-  18.0.0). The mod works without them.
+  and [Mod Menu](https://modrinth.com/mod/modmenu), each in a build made for your Minecraft version. The
+  mod is built against Cloth Config 26.1.154 and Mod Menu 18.0.0, which are for 26.1.x only: on 26.2 and
+  26.3 they would crash when a screen closes (Minecraft moved `setScreen`), so there the mod does not
+  open its screen with a Cloth Config 26.1.x and says so in the chat. Whether Cloth Config and Mod Menu
+  builds for 26.2/26.3 work with the screen has not been tried in a running game. The mod works without
+  them.
 
 ## Installation
 
@@ -127,6 +131,10 @@ The screen has every setting of the config file, with a tooltip each, and saves 
 apply as soon as you save, like `/dps reload`. On someone else's server the screen says so: there the
 server's own config file and `/dps` count, and the screen only changes your single player settings. To
 change a dedicated server, edit its config file and run `/dps reload`.
+
+If something you saved is not usable (for example a damage type that does not exist), the chat says how
+many warnings there were; the details are in the log. Every single player world reads the config file
+when it starts, so what you saved is used even if you saved while the world was closing.
 
 ## Building
 

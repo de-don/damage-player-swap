@@ -81,6 +81,56 @@ class ConfigFileTest {
 	}
 
 	@Test
+	void theScreenShowsTheKeysInTheFilesOrder() {
+		// Gson keeps the insertion order of a parsed object.
+		com.google.gson.JsonObject rendered = com.google.gson.JsonParser
+				.parseString(ConfigFile.render(SwapConfig.DEFAULTS)).getAsJsonObject();
+		List<String> fileOrder = rendered.keySet().stream()
+				.filter(k -> !k.startsWith("_") && !k.equals("configVersion"))
+				.toList();
+		assertEquals(fileOrder, ConfigScreenTexts.SETTINGS);
+	}
+
+	@Test
+	void saveWarnsWhenItDowngradesANewerFile() throws Exception {
+		Files.createDirectories(file().getParent());
+		Files.writeString(file(), "{\"configVersion\": 7, \"futureKey\": true}");
+		List<String> warnings = new java.util.ArrayList<>();
+		assertNull(ConfigFile.save(file(), SwapConfig.DEFAULTS, warnings));
+		assertEquals(1, warnings.size(), warnings.toString());
+		assertTrue(warnings.get(0).startsWith("configVersion 7"), warnings.toString());
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"configVersion\": 1") && text.contains("\"futureKey\": true"), text);
+	}
+
+	@Test
+	void saveWarnsAboutABrokenFileAndNotAboutAGoodOne() throws Exception {
+		Files.createDirectories(file().getParent());
+		Files.writeString(file(), "{ broken");
+		List<String> warnings = new java.util.ArrayList<>();
+		assertNull(ConfigFile.save(file(), SwapConfig.DEFAULTS, warnings));
+		assertEquals(1, warnings.size(), warnings.toString());
+		assertTrue(warnings.get(0).contains(ConfigFile.brokenCopy(file()).getFileName().toString()), warnings.toString());
+
+		warnings.clear();
+		assertNull(ConfigFile.save(file(), SwapConfig.DEFAULTS, warnings));
+		assertTrue(warnings.isEmpty(), warnings.toString());
+	}
+
+	@Test
+	void theScreensValuesAreNormalizedAndClampedLikeTheFiles() {
+		SwapConfig raw = new SwapConfig(true, List.of(" Fall ", "", "#is_fire", "minecraft:fall"), -5, false, true,
+				100_000, false, true, true, false, true);
+		SwapConfig clean = ConfigAccess.normalized(raw);
+		assertEquals(List.of("minecraft:fall", "#minecraft:is_fire"), clean.ignoredDamageTypes());
+		assertEquals(0, clean.cooldownTicks());
+		assertEquals(SwapConfig.MAX_MOB_SEARCH_RADIUS, clean.mobSearchRadius());
+		SwapConfig tooSmall = new SwapConfig(true, List.of(), 3, false, true, 0, false, true, true, false, true);
+		assertEquals(SwapConfig.MIN_MOB_SEARCH_RADIUS, ConfigAccess.normalized(tooSmall).mobSearchRadius());
+		assertEquals(3, ConfigAccess.normalized(tooSmall).cooldownTicks());
+	}
+
+	@Test
 	void saveWritesEveryKeyAndKeepsTheOwnersExtras() throws Exception {
 		Files.createDirectories(file().getParent());
 		Files.writeString(file(), "{\"configVersion\": 1, \"_note\": \"mine\", \"futureKey\": 3, \"cooldownTicks\": \"x\"}");
