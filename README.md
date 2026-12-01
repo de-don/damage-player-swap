@@ -65,7 +65,7 @@ Mod Menu nothing breaks: you just have no screen, or no "Config" button.
   not above the void, not with your head under water. If no mob nearby fits, nothing happens. Tamed,
   named and leashed mobs can be picked (a leash breaks when its mob is moved away).
 - Chat messages tell the swapped players what happened (`chatMessages`). With `chatBroadcast` every
-  player on the server is told about each swap ("Swap: A <-> B"); nobody gets
+  player on the server is told about each swap ("Swap: A ⇄ B"); nobody gets
   two lines about one swap. Every swap is logged (`logging`). Texts are in English and Russian; players
   with a vanilla client see English.
 
@@ -104,13 +104,13 @@ Chat messages about a swap:
 
 | `chatMessages` | `chatBroadcast` | the two swapped players | everybody else |
 |---|---|---|---|
-| `true` | `false` | their own line ("Swap: A <-> B") | nothing |
-| `true` | `true` | their own line | "Swap: A <-> B" |
-| `false` | `true` | "Swap: A <-> B" | "Swap: A <-> B" |
+| `true` | `false` | their own line ("Swap: A ⇄ B") | nothing |
+| `true` | `true` | their own line | "Swap: A ⇄ B" |
+| `false` | `true` | "Swap: A ⇄ B" | "Swap: A ⇄ B" |
 | `false` | `false` | nothing | nothing |
 
 A is the player who took damage, B the other player (or the mob's name). The message is the same short
-line for everyone; the Russian one reads "Обмен: A <-> B". The server log is not affected (that is `logging`).
+line for everyone; the Russian one reads "Обмен: A ⇄ B". The server log is not affected (that is `logging`).
 
 The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds only the void
 (`minecraft:out_of_world`), the damage a player takes when falling out of the world. Other damage there

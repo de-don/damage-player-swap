@@ -807,5 +807,5 @@ follows.
 
 ## Short chat line (0.2, user request)
 - All swap chat lines (`swap.player`, `swap.partner`, `swap.mob`, `swap.broadcast`, `swap.broadcast_mob`) are now the same
-  short text `Swap: A <-> B` (ru: `Обмен: A <-> B`), A = the player who took damage, B = the partner (player or mob).
+  short text `Swap: A ⇄ B` (ru: `Обмен: A ⇄ B`), A = the player who took damage, B = the partner (player or mob).
   The five keys stay, so recipients and tests are unchanged and a datapack/resource pack can still style them apart.

@@ -27,13 +27,13 @@ final class Messages {
 	private static final String P = DamagePlayerSwap.MOD_ID + ".";
 
 	// --- Swaps (chatMessages): the swapped players ----------------------------------------------------------------------
-	static final Msg SWAP_PLAYER = new Msg(P + "swap.player", "Swap: %s <-> %s");
-	static final Msg SWAP_PARTNER = new Msg(P + "swap.partner", "Swap: %s <-> %s");
-	static final Msg SWAP_MOB = new Msg(P + "swap.mob", "Swap: %s <-> %s");
+	static final Msg SWAP_PLAYER = new Msg(P + "swap.player", "Swap: %s ⇄ %s");
+	static final Msg SWAP_PARTNER = new Msg(P + "swap.partner", "Swap: %s ⇄ %s");
+	static final Msg SWAP_MOB = new Msg(P + "swap.mob", "Swap: %s ⇄ %s");
 	// --- Swaps (chatBroadcast): everybody else -----------------------------------------------------
-	static final Msg SWAP_BROADCAST = new Msg(P + "swap.broadcast", "Swap: %s <-> %s");
+	static final Msg SWAP_BROADCAST = new Msg(P + "swap.broadcast", "Swap: %s ⇄ %s");
 	static final Msg SWAP_BROADCAST_MOB = new Msg(P + "swap.broadcast_mob",
-			"Swap: %s <-> %s");
+			"Swap: %s ⇄ %s");
 
 	// --- /dps (permission level 2) -----------------------------------------------------------------
 	static final Msg STATUS_ON = new Msg(P + "command.status.on", "Swapping on damage: on.");
