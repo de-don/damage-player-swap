@@ -32,12 +32,23 @@ jobs:
     permissions:
       contents: write # needed to create the release
     steps:
+      - name: checkout (for the changelog)
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - name: download the jars
         uses: actions/download-artifact@v7
         with:
           pattern: jar-*
           merge-multiple: true
           path: jars
+      - name: release notes from CHANGELOG.md
+        # The "## <version>" section of CHANGELOG.md; falls back to generated notes if there is none.
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## /{f=($2==v);next} f' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then echo "NOTES=--notes-file notes.md" >> "$GITHUB_ENV"; else echo "NOTES=--generate-notes" >> "$GITHUB_ENV"; fi
       - name: create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,4 +56,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" jars/*.jar \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Damage Player Swap ${GITHUB_REF_NAME}" \
-            --generate-notes
+            $NOTES
