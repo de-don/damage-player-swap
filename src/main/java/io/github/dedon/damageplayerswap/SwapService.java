@@ -287,13 +287,14 @@ final class SwapService {
 		Map<ServerPlayer, ChatRecipients.Line> lines =
 				ChatRecipients.of(player, playerPartner, online, cfg.chatMessages(), cfg.chatBroadcast());
 		for (Map.Entry<ServerPlayer, ChatRecipients.Line> e : lines.entrySet()) {
+			Component partnerName = playerPartner != null ? playerPartner.getDisplayName() : swap.partner().getDisplayName();
 			Component text = switch (e.getValue()) {
-				case DAMAGED -> playerPartner != null ? Messages.SWAP_PLAYER.with(playerPartner.getDisplayName())
-						: Messages.SWAP_MOB.with(swap.partner().getDisplayName());
-				case PARTNER -> Messages.SWAP_PARTNER.with(player.getDisplayName());
+				case DAMAGED -> playerPartner != null ? Messages.SWAP_PLAYER.with(player.getDisplayName(), partnerName)
+						: Messages.SWAP_MOB.with(player.getDisplayName(), partnerName);
+				case PARTNER -> Messages.SWAP_PARTNER.with(player.getDisplayName(), partnerName);
 				case BROADCAST -> playerPartner != null
-						? Messages.SWAP_BROADCAST.with(player.getDisplayName(), playerPartner.getDisplayName())
-						: Messages.SWAP_BROADCAST_MOB.with(player.getDisplayName(), swap.partner().getDisplayName());
+						? Messages.SWAP_BROADCAST.with(player.getDisplayName(), partnerName)
+						: Messages.SWAP_BROADCAST_MOB.with(player.getDisplayName(), partnerName);
 			};
 			messenger.accept(e.getKey(), text);
 		}

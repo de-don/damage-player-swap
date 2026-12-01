@@ -1,9 +1,9 @@
 {
-	"damageplayerswap.swap.player": "Вы получили урон и поменялись местами с %s.",
-	"damageplayerswap.swap.partner": "%s получает урон, и вы меняетесь местами.",
-	"damageplayerswap.swap.mob": "Вы получили урон и поменялись местами с %s (других игроков для обмена нет).",
-	"damageplayerswap.swap.broadcast": "%s получает урон и меняется местами с %s.",
-	"damageplayerswap.swap.broadcast_mob": "%s получает урон и меняется местами с существом рядом: %s.",
+	"damageplayerswap.swap.player": "Обмен: %s <-> %s",
+	"damageplayerswap.swap.partner": "Обмен: %s <-> %s",
+	"damageplayerswap.swap.mob": "Обмен: %s <-> %s",
+	"damageplayerswap.swap.broadcast": "Обмен: %s <-> %s",
+	"damageplayerswap.swap.broadcast_mob": "Обмен: %s <-> %s",
 	"damageplayerswap.command.status.on": "Обмен при уроне: включён.",
 	"damageplayerswap.command.status.disabled": "Обмен при уроне: выключен (\"enabled\": false в конфиге).",
 	"damageplayerswap.command.status.paused": "Обмен при уроне: НА ПАУЗЕ до /dps resume или остановки сервера.",
@@ -48,7 +48,7 @@
 	"damageplayerswap.config.chatMessages": "Сообщать участникам обмена",
 	"damageplayerswap.config.chatMessages.tooltip": "Каждый, кто поменялся местами, получает в чат сообщение о своём обмене.",
 	"damageplayerswap.config.chatBroadcast": "Сообщать всем игрокам",
-	"damageplayerswap.config.chatBroadcast.tooltip": "Каждый игрок на сервере получает в чат сообщение о каждом обмене («A получает урон и меняется местами с B»), даже если «Сообщать участникам обмена» выключено. Никто не получает два сообщения об одном обмене: участники вместо этого получают своё сообщение, если та настройка включена.",
+	"damageplayerswap.config.chatBroadcast.tooltip": "Каждый игрок на сервере получает в чат сообщение о каждом обмене («Обмен: A <-> B»), даже если «Сообщать участникам обмена» выключено. Никто не получает два сообщения об одном обмене: участники вместо этого получают своё сообщение, если та настройка включена.",
 	"damageplayerswap.config.logging": "Записывать обмены в журнал",
 	"damageplayerswap.config.logging.tooltip": "Записывать каждый обмен в журнал игры (на сервере в журнал сервера).",
 	"key.damageplayerswap.settings": "Настройки Damage Player Swap"

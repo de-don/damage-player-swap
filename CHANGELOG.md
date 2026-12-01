@@ -4,7 +4,7 @@
 
 ### Chat
 - New setting `chatBroadcast` (default `false`): every player on the server is told about each swap
-  ("A took damage and swapped places with B"; with a mob "... with a creature nearby: <name>"), whatever
+  ("Swap: A <-> B"; with a mob, B is its name), whatever
   `chatMessages` says. Each swapped player still gets exactly one line: their own one if `chatMessages`
   is on, otherwise the broadcast line. With `false` nothing changes: only the swapped players are told,
   if `chatMessages` is on. The server log is unchanged.

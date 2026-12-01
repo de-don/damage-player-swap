@@ -804,3 +804,8 @@ follows.
 - `./gradlew build` and `./gradlew runGameTest -PnoClientLibs` with `-Pminecraft_version`/`-Pfabric_api_version`
   as in CI on 26.1, 26.1.1, 26.1.2 (0.155.3+26.1.2), 26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all ten
   runs passed, client code compiled on each, 48 gametests passed in every run, 81 unit tests passed.
+
+## Short chat line (0.2, user request)
+- All swap chat lines (`swap.player`, `swap.partner`, `swap.mob`, `swap.broadcast`, `swap.broadcast_mob`) are now the same
+  short text `Swap: A <-> B` (ru: `Обмен: A <-> B`), A = the player who took damage, B = the partner (player or mob).
+  The five keys stay, so recipients and tests are unchanged and a datapack/resource pack can still style them apart.

@@ -47,7 +47,7 @@ part (0.2.0): a settings screen, see "Client (optional)".
 | `safeMobSpotCheck` | false | mob fallback only picks a mob whose spot is safe for the player (see above) |
 | `keepFacing` | true | each entity keeps its own yaw/pitch |
 | `chatMessages` | true | tell the two players (and the mob case) what happened |
-| `chatBroadcast` | false | tell every player on the server about each swap ("A took damage and swapped places with B", for a mob "... with a creature nearby: <name>"), whatever `chatMessages` says; each swapped player still gets exactly one line (their own with `chatMessages`, else this one). false: only the swapped players, by `chatMessages` |
+| `chatBroadcast` | false | tell every player on the server about each swap ("Swap: A <-> B", for a mob B is its name), whatever `chatMessages` says; each swapped player still gets exactly one line (their own with `chatMessages`, else this one). false: only the swapped players, by `chatMessages` |
 | `logging` | true | log swaps |
 
 Config is JSON, normalized on load, with a `configVersion`; bad file keeps defaults and logs loudly.
