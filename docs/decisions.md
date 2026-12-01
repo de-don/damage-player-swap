@@ -599,3 +599,126 @@ follows.
 - `./gradlew clean build -Pminecraft_version=X -Pfabric_api_version=Y` on 26.1, 26.1.1, 26.1.2
   (0.155.3+26.1.2), 26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all five built, unit tests passed and
   all 43 gametests passed. With `WorldBottom.isBelow` forced to `false`, both new gametests fail.
+
+## Step 6: optional client part and `chatBroadcast` (0.2.0)
+
+### Client source set, the same way as damageblockswap
+- **What:** `loom.splitEnvironmentSourceSets()`; `src/client/java/.../client` holds `DamagePlayerSwapClient`
+  (client entrypoint, key binding), `ModMenuIntegration` (`modmenu` entrypoint), `ClothConfigScreen`,
+  `ScreenOpener`. Mod Menu 18.0.0 and Cloth Config 26.1.154 are `clientCompileOnly` (main cannot compile
+  against them) plus `localRuntime` (dev runs only, never in the jar or the POM), Cloth without its own
+  Fabric API. Same versions, coordinates and repositories as damageblockswap.
+- **No `NoClassDefFoundError` without them:** `ModMenuIntegration` imports no Cloth class and returns
+  `ClothConfigScreen::create` only after `FabricLoader.isModLoaded("cloth-config")`; otherwise Mod Menu's
+  default factory (no "Config" button; damageblockswap checked this in Mod Menu's bytecode). Without Mod
+  Menu nothing loads `ModMenuIntegration`. The key binding does the same check and, without Cloth, writes
+  a chat line instead. A dedicated server never runs the `client` entrypoint, and Mod Menu (environment
+  `client`) never loads there.
+- **Server-side by default:** `environment` stays `"*"`; the main entrypoint is unchanged. Vanilla clients
+  join as before; a client without the mod simply has no screen.
+- **`suggests`, not `recommends` (damageblockswap uses `recommends`):** this mod is installed on servers
+  first, and Mod Menu is client-only, so on every server `recommends` would add a loader warning about a
+  mod that cannot even be installed there. `suggests` is silent.
+- **Key binding (unbound, Options > Controls > Miscellaneous):** the only way to open the screen without
+  Mod Menu, like damageblockswap's swap map key. This is why `ScreenOpener` (from damageblockswap) is needed:
+  `Minecraft.setScreen` exists up to 26.1.2 and moved to `Minecraft.gui.setScreen` in 26.2 (checked with
+  javap on 26.1, 26.1.2, 26.2, 26.3), so the method is found by name with a `MethodHandle`.
+  `Minecraft.setScreenAndShow`, which exists in all of them, was not used: it also forces a frame render
+  (meant for loading screens).
+- **Checked with javap on 26.1, 26.1.2, 26.2, 26.3:** `KeyMapping(String, int, KeyMapping.Category)`,
+  `KeyMapping.Category.MISC`, `consumeClick`, `Minecraft.getInstance/getSingleplayerServer/getConnection`,
+  `LocalPlayer.sendSystemMessage(Component)`; `KeyMappingHelper.registerKeyMapping(KeyMapping)` in every
+  cached fabric-key-mapping-api-v1 (2.0.4, 2.0.5, 2.1.0); Cloth's `ConfigBuilder`, `ConfigEntryBuilder`
+  (`startBooleanToggle`, `startIntField`, `startStrList`, `startTextDescription`), `setMin/setMax`,
+  `setTooltip(Component...)`, `setSaveConsumer`; Mod Menu's `ModMenuApi.getModConfigScreenFactory`.
+
+### Mod Menu / Cloth on the version matrix
+- Both are compile-time only, and the same builds are used for every version (as in damageblockswap, whose
+  CI compiles its client code against them on 26.1-26.3). Their own `fabric.mod.json` accept every version
+  of the matrix: Mod Menu 18.0.0 `"minecraft": ">1.26-"`, Cloth 26.1.154 `">=26.1-"`.
+- The client code compiles against them on all five versions (local matrix below). Whether these builds
+  *run* on a 26.2/26.3 client is the player's install, not this jar's: if a Cloth or Mod Menu build fails
+  there, it fails on its own; our code only calls Cloth after `isModLoaded`, and only stable API.
+- **Not checked:** whether newer Mod Menu / Cloth builds exist for 26.2/26.3. Reading their Maven
+  metadata was not allowed in this environment (no network for anything but Gradle). Bumping Cloth needs
+  the save order re-checked (below).
+
+### The settings screen edits this game's config file
+- **What:** one Cloth category with an entry for every config key (`ConfigScreenTexts.SETTINGS`, which a
+  unit test compares with `ConfigFile.KEYS`; the screen's `switch` throws for a key without an entry, so a
+  new key without an entry fails as soon as the screen opens): toggles for the booleans, `startIntField`
+  with the file's limits for `cooldownTicks` (>= 0) and `mobSearchRadius` (1..256), a string list for
+  `ignoredDamageTypes`. Defaults from `SwapConfig.DEFAULTS`. Labels and tooltips translatable (en_us,
+  ru_ru); a unit test checks both files have every key.
+- **Save:** Cloth calls the entries' save consumers, then the saving runnable (damageblockswap checked the
+  order in `AbstractConfigScreen.saveAll` of 26.1.154), which builds one `SwapConfig` and calls the new
+  public `ConfigAccess.save`: values normalized/clamped like the file's, written with `ConfigFile.save`,
+  then applied:
+  - a single player world (or a LAN world this game hosts; `getSingleplayerServer() != null`):
+    `DamagePlayerSwap.reloadConfig(server)` on the server thread (`server.execute`), i.e. exactly what
+    `/dps reload` does (including the log lines about unknown damage types);
+  - otherwise (title screen, someone else's server): the file is read again at once (`loadConfig`), so the
+    next single player world uses it. The client JVM's settings are not used by any other server.
+- **On someone else's server** (dedicated, or a LAN guest: connected but no integrated server) the screen
+  opens, with a yellow line saying that the server's own config file and `/dps` count there and that this
+  screen changes the single player settings. Saving only writes the local file: nothing is sent to the
+  server, so nothing can break there. Same approach as damageblockswap's note for remote servers.
+- **`ConfigFile.save` keeps what the owner wrote:** unknown keys and own `_` comments stay (as on load);
+  a wrongly typed value is replaced (the screen sets every key). A file that is not a JSON object is
+  copied to `damageplayerswap.json.broken` before it is overwritten (the screen showed the defaults then;
+  saving is an explicit request). A file from a newer mod version is rewritten as well (its keys are kept
+  as unknown keys), unlike on load, again because saving is explicit.
+- **Differences from damageblockswap:** there `Config` is a mutable static class the screen writes field
+  by field and then `Config.save()`s, and the integrated server just sees the fields. Here `SwapConfig` is
+  immutable and the server reads it on its own thread, so the screen goes through the file and the reload
+  path instead of touching the server's settings from the render thread. No per-damage-type switches
+  (damageblockswap has them): the string list edits the same setting, and the switches would be a new
+  feature. No second tab (damageblockswap's swap map has no counterpart here).
+- **Alternative:** set the static `SwapConfig` directly from the screen. Rejected: it would skip the
+  file's normalization and the reload's log, and `/dps reload` would then read a different file than what
+  is in use.
+
+### `chatBroadcast`
+- **What:** new boolean key, default `false`, layout version stays 1 (a 0.1.0 file gets the key added with
+  its default on the next load, like `safeMobSpotCheck` before; unit test).
+- **Rule (decided as asked):** `chatBroadcast = true` tells every player on the server about each swap,
+  whatever `chatMessages` says. The swapped players still get exactly one line per swap: with
+  `chatMessages` their own line ("You took damage and swapped places with B" / "A took damage and swapped
+  places with you"), without it the broadcast line like everyone else. `chatBroadcast = false`: as in
+  0.1.0, only the swapped players, and only with `chatMessages`. The logic is the pure `ChatRecipients`
+  (unit tested), `SwapService.tell` only turns lines into texts.
+- **Texts:** `swap.broadcast` "%s took damage and swapped places with %s." and, for a mob,
+  `swap.broadcast_mob` "%s took damage and swapped places with a creature nearby: %s." (ru: "... меняется
+  местами с существом рядом: %s"). A separate mob line because "с %s" plus a mob's name in the nominative
+  reads badly in Russian, and "creature" instead of "mob" to avoid game slang.
+- **Every player:** the online players without Fabric fake players, in every dimension, spectators
+  included (they can read chat). Taken from the same `onlinePlayers` function as the partners.
+- **Server log unchanged:** the lines are sent player by player with `ServerPlayer.sendSystemMessage`, not
+  `PlayerList.broadcastSystemMessage`, which also copies each line into the server log (checked in
+  damageblockswap on 26.1.2); the log keeps the existing `logging` lines only.
+- **`/dps status`:** a new last line: "to every player on the server" (`chatBroadcast`), "only to the
+  swapped players" (`chatMessages`), or "off". `/dps reload` needed no code: it reads the whole file
+  through `ConfigFile.parse`, which now reads the key (gametest `realReloadReadsChatBroadcast` on the real
+  file).
+- **Gametests** use a messenger hook on the test's own `SwapService` (`setMessenger`) to see who gets
+  which line; a mock player can't be a spectator, so the bystander is a player in the nether with
+  `sameDimensionOnly` on (also shows that other dimensions are told): broadcast with and without
+  `chatMessages` (every player exactly one line), no broadcast (the bystander gets nothing; both off:
+  nobody), mob swap (the bystander's line names the mob).
+
+### Server without the client libraries
+- `ServerSideClassesTest` scans the compiled main classes: none refers to `net/minecraft/client`, Blaze3D,
+  Cloth, Mod Menu, Fabric's client API or our `client` package, and no client class is in the main output.
+- `-PnoClientLibs` leaves Mod Menu and Cloth out of the dev runs. `./gradlew runGameTest -PnoClientLibs`
+  starts the dedicated gametest server without them (44-46 mods, no `cloth-*` in the list): the mod loads
+  and all gametests pass. CI runs this step on every version of the matrix, after `build`.
+- `localRuntime` still puts Cloth into the plain `build`'s gametest server (Mod Menu is skipped there,
+  environment `client`), as in damageblockswap.
+- **Not done:** starting the remapped jar on a real production server (Fabric server launcher). It needs
+  a download, and in 26.x the dev classes are the jar's classes (unobfuscated), so the dev server above
+  differs only in the classpath.
+
+### Matrix run locally
+- `./gradlew build -Pminecraft_version=X -Pfabric_api_version=Y` on 26.1, 26.1.1, 26.1.2 (0.155.3+26.1.2),
+  26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all five built (client code included), 72 unit tests and
+  48 gametests passed on each. `runGameTest -PnoClientLibs` passed on 26.1.2, 26.2 and 26.3.

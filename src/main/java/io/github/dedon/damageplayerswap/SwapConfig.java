@@ -15,7 +15,8 @@ import java.util.List;
  * @param mobSearchRadius    blocks, {@value #MIN_MOB_SEARCH_RADIUS}..{@value #MAX_MOB_SEARCH_RADIUS}
  * @param safeMobSpotCheck   mob fallback only swaps to a mob whose spot is safe for the player (off by default)
  * @param keepFacing         each entity keeps its own yaw/pitch
- * @param chatMessages       tell the players what happened
+ * @param chatMessages       tell the swapped players what happened
+ * @param chatBroadcast      tell every player on the server about each swap (see {@link ChatRecipients})
  * @param logging            log swaps
  */
 public record SwapConfig(
@@ -28,6 +29,7 @@ public record SwapConfig(
 		boolean safeMobSpotCheck,
 		boolean keepFacing,
 		boolean chatMessages,
+		boolean chatBroadcast,
 		boolean logging) {
 
 	/** By default the damage types in this tag don't cause a swap: only falling out of the world (the void). */
@@ -39,7 +41,7 @@ public record SwapConfig(
 	public static final int MAX_MOB_SEARCH_RADIUS = 256;
 
 	public static final SwapConfig DEFAULTS = new SwapConfig(true, DEFAULT_IGNORED_DAMAGE_TYPES,
-			DEFAULT_COOLDOWN_TICKS, false, true, DEFAULT_MOB_SEARCH_RADIUS, false, true, true, true);
+			DEFAULT_COOLDOWN_TICKS, false, true, DEFAULT_MOB_SEARCH_RADIUS, false, true, true, false, true);
 
 	public SwapConfig {
 		ignoredDamageTypes = List.copyOf(ignoredDamageTypes);
@@ -48,6 +50,6 @@ public record SwapConfig(
 	/** A copy with another master switch (used by tests and, later, the settings commands). */
 	public SwapConfig withEnabled(boolean value) {
 		return new SwapConfig(value, ignoredDamageTypes, cooldownTicks, sameDimensionOnly, mobFallback,
-				mobSearchRadius, safeMobSpotCheck, keepFacing, chatMessages, logging);
+				mobSearchRadius, safeMobSpotCheck, keepFacing, chatMessages, chatBroadcast, logging);
 	}
 }

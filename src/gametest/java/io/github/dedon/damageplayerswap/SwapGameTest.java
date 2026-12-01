@@ -10,6 +10,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -36,6 +38,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -164,7 +167,7 @@ public class SwapGameTest {
 	private static SwapConfig with(int cooldown, boolean sameDimensionOnly, boolean keepFacing, List<String> ignored) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return new SwapConfig(true, ignored, cooldown, sameDimensionOnly, d.mobFallback(), d.mobSearchRadius(),
-				d.safeMobSpotCheck(), keepFacing, d.chatMessages(), false);
+				d.safeMobSpotCheck(), keepFacing, d.chatMessages(), d.chatBroadcast(), false);
 	}
 
 	/** Mob fallback settings with the default {@code safeMobSpotCheck} (off). */
@@ -175,7 +178,7 @@ public class SwapGameTest {
 	private static SwapConfig mobs(boolean mobFallback, int radius, boolean sameDimensionOnly, boolean safeMobSpotCheck) {
 		SwapConfig d = SwapConfig.DEFAULTS;
 		return new SwapConfig(true, d.ignoredDamageTypes(), 0, sameDimensionOnly, mobFallback, radius,
-				safeMobSpotCheck, d.keepFacing(), true, true);
+				safeMobSpotCheck, d.keepFacing(), true, false, true);
 	}
 
 	/** Mob fallback with {@code safeMobSpotCheck} on. */
@@ -843,6 +846,124 @@ public class SwapGameTest {
 		s.finish();
 	}
 
+	// --- Chat messages (chatMessages, chatBroadcast) --------------------------------------------------
+
+	/** sameDimensionOnly on: the {@link #bystander} in the nether is never a partner. */
+	private static SwapConfig chat(boolean chatMessages, boolean chatBroadcast) {
+		SwapConfig d = SwapConfig.DEFAULTS;
+		return new SwapConfig(true, d.ignoredDamageTypes(), 0, true, true, 16, false, d.keepFacing(),
+				chatMessages, chatBroadcast, false);
+	}
+
+	/** From now on records every chat line the test's service sends: player, then translation keys in order. */
+	private static Map<ServerPlayer, List<TranslatableContents>> recordChat(Setup s) {
+		Map<ServerPlayer, List<TranslatableContents>> got = new LinkedHashMap<>();
+		s.service.setMessenger((p, text) -> {
+			s.helper.assertTrue(text.getContents() instanceof TranslatableContents, "not translatable: " + text);
+			got.computeIfAbsent(p, k -> new ArrayList<>()).add((TranslatableContents) text.getContents());
+		});
+		return got;
+	}
+
+	private static void assertLines(GameTestHelper helper, Map<ServerPlayer, List<TranslatableContents>> got,
+			ServerPlayer p, String who, String... keys) {
+		List<String> actual = new ArrayList<>();
+		got.getOrDefault(p, List.of()).forEach(t -> actual.add(t.getKey()));
+		List<String> expected = new ArrayList<>();
+		for (String key : keys) {
+			expected.add(DamagePlayerSwap.MOD_ID + "." + key);
+		}
+		helper.assertTrue(actual.equals(expected), who + " got " + actual + ", expected " + expected);
+	}
+
+	/**
+	 * A player who is online but, with {@link #chat}'s sameDimensionOnly, never a partner: in the nether,
+	 * above its roof. (A mock player can't be a spectator, see above.)
+	 */
+	private static ServerPlayer bystander(Setup s) {
+		ServerLevel nether = s.server().getLevel(Level.NETHER);
+		s.helper.assertTrue(nether != null, "no nether");
+		ServerPlayer p = s.add(nether, new Vec3(0.5, 200, 0.5), 0, 0);
+		s.helper.assertTrue(p.level() == nether, "the bystander did not get to the nether");
+		return p;
+	}
+
+	@GameTest
+	public void broadcastTellsEveryPlayerExactlyOnce(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(chat(true, true));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		ServerPlayer c = bystander(s);
+		Map<ServerPlayer, List<TranslatableContents>> got = recordChat(s);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		// The swapped players get their own line instead of the broadcast, never both.
+		assertLines(helper, got, a, "a", "swap.player");
+		assertLines(helper, got, b, "b", "swap.partner");
+		assertLines(helper, got, c, "the bystander", "swap.broadcast");
+		helper.assertTrue(got.size() == 3, "lines went to " + got.size() + " players");
+		Object[] args = got.get(c).get(0).getArgs();
+		helper.assertTrue(args.length == 2 && args[0] instanceof Component && args[1] instanceof Component,
+				"the broadcast should name both players");
+		s.finish();
+	}
+
+	@GameTest
+	public void broadcastWithoutChatMessagesGivesEveryoneOneBroadcastLine(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(chat(false, true));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		ServerPlayer c = bystander(s);
+		Map<ServerPlayer, List<TranslatableContents>> got = recordChat(s);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		assertLines(helper, got, a, "a", "swap.broadcast");
+		assertLines(helper, got, b, "b", "swap.broadcast");
+		assertLines(helper, got, c, "the bystander", "swap.broadcast");
+		s.finish();
+	}
+
+	@GameTest
+	public void withoutBroadcastBystandersAreNotTold(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(chat(true, false));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer b = s.player(5.5, 2, 5.5, 0, 0);
+		ServerPlayer c = bystander(s);
+		Map<ServerPlayer, List<TranslatableContents>> got = recordChat(s);
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no swap");
+		assertLines(helper, got, a, "a", "swap.player");
+		assertLines(helper, got, b, "b", "swap.partner");
+		assertLines(helper, got, c, "the bystander");
+
+		// Both off: nobody is told.
+		got.clear();
+		s.config(chat(false, false));
+		helper.assertTrue(s.hit(a, s.generic()).size() == 1, "no second swap");
+		helper.assertTrue(got.isEmpty(), "with both settings off somebody was told: " + got.keySet().size());
+		s.finish();
+	}
+
+	@GameTest
+	public void broadcastOfAMobSwapNamesTheMob(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		s.config(chat(true, true));
+		ServerPlayer a = s.player(1.5, 2, 1.5, 0, 0);
+		ServerPlayer c = bystander(s);
+		LivingEntity pig = s.mob("pig", 5.5, 2, 5.5);
+		Map<ServerPlayer, List<TranslatableContents>> got = recordChat(s);
+		List<SwapService.Swap> swaps = s.hit(a, s.generic());
+		helper.assertTrue(swaps.size() == 1 && swaps.get(0).partner() == pig, "expected a swap with the pig, got " + swaps);
+		assertLines(helper, got, a, "a", "swap.mob");
+		assertLines(helper, got, c, "the bystander", "swap.broadcast_mob");
+		Object[] args = got.get(c).get(0).getArgs();
+		helper.assertTrue(args.length == 2 && args[1] instanceof Component name
+						&& name.getString().equals(pig.getDisplayName().getString()),
+				"the broadcast should name the mob");
+		helper.assertTrue(got.size() == 2, "lines went to " + got.size() + " players");
+		s.finish();
+	}
+
 	// --- /dps ----------------------------------------------------------------------------------------
 
 	@GameTest
@@ -886,6 +1007,36 @@ public class SwapGameTest {
 				} else {
 					Files.deleteIfExists(path);
 				}
+			}
+		} catch (IOException e) {
+			helper.fail("config file: " + e);
+		}
+		s.finish();
+	}
+
+	@GameTest
+	public void realReloadReadsChatBroadcast(GameTestHelper helper) {
+		Setup s = new Setup(helper);
+		Path path = DamagePlayerSwap.configPath();
+		try {
+			byte[] saved = Files.exists(path) ? Files.readAllBytes(path) : null;
+			try {
+				Files.createDirectories(path.getParent());
+				Files.writeString(path, "{\"configVersion\": 1, \"chatBroadcast\": true}");
+				DpsCommand.ReloadResult result = DamagePlayerSwap.reloadConfig(s.server());
+				helper.assertTrue(result.error() == null, "reload failed: " + result.error());
+				helper.assertTrue(DamagePlayerSwap.config().chatBroadcast(), "chatBroadcast was not read");
+				helper.assertTrue(DpsCommand.chatStatus(DamagePlayerSwap.config()) == Messages.STATUS_CHAT_EVERYONE,
+						"the status line ignores chatBroadcast");
+				helper.assertTrue(Files.readString(path).contains("\"_help_chatBroadcast\""), "the file was not completed");
+			} finally {
+				if (saved != null) {
+					Files.write(path, saved);
+				} else {
+					Files.deleteIfExists(path);
+				}
+				// The mod's own settings back to the file's (the mod's service is paused in the gametests anyway).
+				DamagePlayerSwap.reloadConfig(s.server());
 			}
 		} catch (IOException e) {
 			helper.fail("config file: " + e);

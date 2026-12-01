@@ -1,6 +1,7 @@
 # Damage Player Swap: design
 
-A small Fabric mod (Minecraft 26.1 - 26.3, Java 25), server-side. Vanilla clients can join.
+A small Fabric mod (Minecraft 26.1 - 26.3, Java 25), server-side. Vanilla clients can join. Optional client
+part (0.2.0): a settings screen, see "Client (optional)".
 
 ## Behaviour
 
@@ -46,6 +47,7 @@ A small Fabric mod (Minecraft 26.1 - 26.3, Java 25), server-side. Vanilla client
 | `safeMobSpotCheck` | false | mob fallback only picks a mob whose spot is safe for the player (see above) |
 | `keepFacing` | true | each entity keeps its own yaw/pitch |
 | `chatMessages` | true | tell the two players (and the mob case) what happened |
+| `chatBroadcast` | false | tell every player on the server about each swap ("A took damage and swapped places with B", for a mob "... with a creature nearby: <name>"), whatever `chatMessages` says; each swapped player still gets exactly one line (their own with `chatMessages`, else this one). false: only the swapped players, by `chatMessages` |
 | `logging` | true | log swaps |
 
 Config is JSON, normalized on load, with a `configVersion`; bad file keeps defaults and logs loudly.
@@ -53,22 +55,38 @@ Damage type filter works like in the sister mod damageblockswap (ids and #tags, 
 
 ## Commands (permission level 2)
 
-`/dps status` (enabled, cooldown, eligible players), `/dps pause`, `/dps resume` (not saved),
+`/dps status` (enabled, cooldown, eligible players, mob fallback, who gets chat messages), `/dps pause`, `/dps resume` (not saved),
 `/dps reload`, and for everyone nothing else. All text translatable with fallback, en_us + ru_ru.
 
-## Out of scope for v0.1
+## Client (optional, 0.2.0)
 
-In-game settings screen (Mod Menu/Cloth), per-player opt-out, swapping inventories/health.
+- The same jar has a client part (`src/client`, Loom split source sets), loaded only on a client. Without
+  it nothing changes: servers need nothing on the clients, vanilla clients join as before.
+- Settings screen drawn by Cloth Config, opened from Mod Menu's "Config" button or with a key binding
+  (unbound by default). Both libraries are optional (`suggests`); without Cloth there is no screen and no
+  crash (the key binding then says so in the chat), without Mod Menu only the key binding opens it.
+- The screen shows every config key (labels and tooltips en_us + ru_ru) and edits this game's
+  `config/damageplayerswap.json`. In single player (or a LAN world this game hosts) saving applies the
+  settings at once, like `/dps reload`. On someone else's server it says that the server's own config and
+  `/dps` decide there; saving only changes the local file.
+
+## Out of scope
+
+Per-player opt-out, swapping inventories/health, changing a dedicated server's settings from a client.
 
 ## Quality bar
 
 - Pure logic (damage filter, partner choice, cooldown, config parsing) in classes without Minecraft
   bootstrap so JUnit tests cover them.
-- Gametests (src/gametest) for: swap of two mock players, dead player not swapped (death by a melee hit,
+- Gametests (src/gametest) for: chat lines (who gets which line with and without `chatBroadcast`, no
+  duplicates), `/dps reload` reading `chatBroadcast`, swap of two mock players, dead player not swapped (death by a melee hit,
   by falling, by a cactus at low health), totem of undying (survived, swapped), cooldown, ignored damage
   type (only the void by default), fall damage after a swap not prevented, mob fallback with one player
   (spot not checked by default, checked with `safeMobSpotCheck`), never_swap entity type, no swap below
   the world, no recursion.
 - CI matrix on Minecraft 26.1, 26.1.1, 26.1.2, 26.2, 26.3 like damageblockswap
   (`-Pminecraft_version=X -Pfabric_api_version=Y`: 26.1*: 0.155.3+26.1.2, 26.2: 0.161.0+26.2, 26.3: 0.167.0+26.3).
-- Known API move: from 26.2 `Minecraft.setScreen` moved to `Minecraft.gui` (client only, not used here).
+- Known API move: from 26.2 `Minecraft.setScreen` moved to `Minecraft.gui` (client only; bridged by name in
+  `ScreenOpener`, as in damageblockswap).
+- The main classes never refer to client, Mod Menu or Cloth classes (unit test), and the gametests also
+  pass on a server without Mod Menu and Cloth (`runGameTest -PnoClientLibs`, in CI).

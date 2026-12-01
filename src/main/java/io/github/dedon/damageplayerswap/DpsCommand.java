@@ -15,7 +15,8 @@ import java.util.function.Supplier;
  * The {@code /damageplayerswap} command, alias {@code /dps}. Operators only (permission level 2, like
  * {@code /tp}); there is nothing for other players, so the whole command is hidden from them.
  * <ul>
- *     <li>{@code /dps status} (or just {@code /dps}): enabled/paused, players in play, cooldown, mob fallback.</li>
+ *     <li>{@code /dps status} (or just {@code /dps}): enabled/paused, players in play, cooldown, mob fallback,
+ *         who gets chat messages about swaps.</li>
  *     <li>{@code /dps pause}, {@code /dps resume}: stop/restart swaps. Not saved: a pause ends when the
  *         server stops.</li>
  *     <li>{@code /dps reload}: re-read the config file. A file that can't be used keeps the current settings.</li>
@@ -67,8 +68,17 @@ final class DpsCommand {
 		}
 		source.sendSuccess(() -> cfg.mobFallback() ? Messages.STATUS_MOBS_ON.with(cfg.mobSearchRadius())
 				: Messages.STATUS_MOBS_OFF.with(), false);
+		source.sendSuccess(chatStatus(cfg)::with, false);
 		// 1 = swaps can happen now (for /execute store success).
 		return cfg.enabled() && !target.service().isPaused() ? 1 : 0;
+	}
+
+	/** The status line about chat messages: {@code chatBroadcast} reaches everyone, whatever {@code chatMessages} says. */
+	static Messages.Msg chatStatus(SwapConfig cfg) {
+		if (cfg.chatBroadcast()) {
+			return Messages.STATUS_CHAT_EVERYONE;
+		}
+		return cfg.chatMessages() ? Messages.STATUS_CHAT_SWAPPED : Messages.STATUS_CHAT_OFF;
 	}
 
 	private static int pause(CommandContext<CommandSourceStack> ctx, Target target, boolean pause) {

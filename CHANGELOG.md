@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+### Chat
+- New setting `chatBroadcast` (default `false`): every player on the server is told about each swap
+  ("A took damage and swapped places with B"; with a mob "... with a creature nearby: <name>"), whatever
+  `chatMessages` says. Each swapped player still gets exactly one line: their own one if `chatMessages`
+  is on, otherwise the broadcast line. With `false` nothing changes: only the swapped players are told,
+  if `chatMessages` is on. The server log is unchanged.
+- `/dps status` says who gets chat messages about swaps; `/dps reload` reads the new setting. A 0.1.0
+  config file gets the key added with its default.
+
+### Optional settings screen
+- Installed on a client too, the mod adds a settings screen (needs Cloth Config) with every setting of
+  the config file, tooltips in English and Russian. Open it from Mod Menu ("Config") or with a key
+  binding (Options, Controls, "Damage Player Swap settings"; no key by default).
+- In single player (or a LAN world you host) saving applies the settings at once, like `/dps reload`. On
+  someone else's server the screen says that the server's own config counts there; it only changes the
+  local file.
+- Still a server-side mod: servers need nothing on the clients, vanilla clients join as before, and
+  without Cloth Config or Mod Menu the mod runs as before (no screen, no crash). CI also runs the
+  gametests on a server without them.
+
 ## 0.1.0
 
 First release. Server-side Fabric mod; vanilla clients can join.

@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.entity.FakePlayer;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -86,6 +88,8 @@ final class SwapService {
 	private Predicate<Entity> mobFilter = e -> true;
 	// Called inside the swap (while hits are ignored), after each done swap. Gametests only for now.
 	private Consumer<Swap> swapObserver = swap -> { };
+	// Sends one chat line to one player. Gametests replace it to see who is told what.
+	private BiConsumer<ServerPlayer, Component> messenger = ServerPlayer::sendSystemMessage;
 
 	/**
 	 * @param config        the current settings, read on every hit
@@ -205,8 +209,8 @@ final class SwapService {
 					DamagePlayerSwap.LOGGER.info(swap.withMob() ? "Swapped {} with the mob {} (no player to swap with)"
 							: "Swapped {} with {}", from, to);
 				}
-				if (cfg.chatMessages()) {
-					tell(swap);
+				if (cfg.chatMessages() || cfg.chatBroadcast()) {
+					tell(swap, server, cfg);
 				}
 			}
 		} finally {
@@ -263,13 +267,35 @@ final class SwapService {
 		return MobPicker.inRandomOrder(candidates, excluded, radius, max, random);
 	}
 
-	/** {@code chatMessages}: the damaged player, and a player partner, are told what happened. */
-	private static void tell(Swap swap) {
-		if (swap.partner() instanceof ServerPlayer partner) {
-			swap.player().sendSystemMessage(Messages.SWAP_PLAYER.with(partner.getDisplayName()));
-			partner.sendSystemMessage(Messages.SWAP_PARTNER.with(swap.player().getDisplayName()));
-		} else {
-			swap.player().sendSystemMessage(Messages.SWAP_MOB.with(swap.partner().getDisplayName()));
+	/**
+	 * {@code chatMessages}: the damaged player, and a player partner, are told what happened.
+	 * {@code chatBroadcast}: every player on the server is told; nobody gets two lines ({@link ChatRecipients}).
+	 * Sent to each player directly, not with {@code PlayerList.broadcastSystemMessage}, which would also
+	 * copy every line into the server log (the log is {@code logging}'s job).
+	 */
+	private void tell(Swap swap, MinecraftServer server, SwapConfig cfg) {
+		ServerPlayer player = swap.player();
+		ServerPlayer playerPartner = swap.partner() instanceof ServerPlayer p ? p : null;
+		List<ServerPlayer> online = new ArrayList<>();
+		if (cfg.chatBroadcast()) {
+			for (ServerPlayer p : onlinePlayers.apply(server)) {
+				if (!(p instanceof FakePlayer)) {
+					online.add(p);
+				}
+			}
+		}
+		Map<ServerPlayer, ChatRecipients.Line> lines =
+				ChatRecipients.of(player, playerPartner, online, cfg.chatMessages(), cfg.chatBroadcast());
+		for (Map.Entry<ServerPlayer, ChatRecipients.Line> e : lines.entrySet()) {
+			Component text = switch (e.getValue()) {
+				case DAMAGED -> playerPartner != null ? Messages.SWAP_PLAYER.with(playerPartner.getDisplayName())
+						: Messages.SWAP_MOB.with(swap.partner().getDisplayName());
+				case PARTNER -> Messages.SWAP_PARTNER.with(player.getDisplayName());
+				case BROADCAST -> playerPartner != null
+						? Messages.SWAP_BROADCAST.with(player.getDisplayName(), playerPartner.getDisplayName())
+						: Messages.SWAP_BROADCAST_MOB.with(player.getDisplayName(), swap.partner().getDisplayName());
+			};
+			messenger.accept(e.getKey(), text);
 		}
 	}
 
@@ -330,6 +356,11 @@ final class SwapService {
 	/** Called after each swap, while hits are still ignored. For gametests (the "no recursion" test). */
 	void setSwapObserver(Consumer<Swap> observer) {
 		this.swapObserver = observer;
+	}
+
+	/** Replaces how chat lines are sent. For gametests: who is told what about a swap. */
+	void setMessenger(BiConsumer<ServerPlayer, Component> messenger) {
+		this.messenger = messenger;
 	}
 
 	/** Whether {@code player} is on cooldown bookkeeping (caused a swap). For gametests. */

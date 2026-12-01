@@ -61,11 +61,22 @@ class MessagesTest {
 			assertTrue(en.has(msg.key()), msg.key() + " is missing from en_us.json");
 			assertEquals(msg.fallback(), en.get(msg.key()).getAsString(), msg.key());
 		}
-		// No stale keys in the file.
-		Set<String> keys = new HashSet<>();
+		// No stale keys in the file: every key is a server line or a settings screen text.
+		Set<String> keys = new HashSet<>(ConfigScreenTexts.all());
 		Messages.ALL.forEach(m -> keys.add(m.key()));
 		for (String key : en.keySet()) {
 			assertTrue(keys.contains(key), key + " in en_us.json is not used");
+		}
+	}
+
+	@Test
+	void everySettingsScreenTextIsInBothFiles() throws IOException {
+		JsonObject en = lang("en_us");
+		JsonObject ru = lang("ru_ru");
+		for (String key : ConfigScreenTexts.all()) {
+			assertTrue(en.has(key), key + " is missing from en_us.json");
+			assertTrue(ru.has(key), key + " is missing from ru_ru.json");
+			assertTrue(!en.get(key).getAsString().isBlank() && !ru.get(key).getAsString().isBlank(), key + " is empty");
 		}
 	}
 

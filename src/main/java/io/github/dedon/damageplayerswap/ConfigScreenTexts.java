@@ -1,0 +1,55 @@
+package io.github.dedon.damageplayerswap;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Translation keys of the optional settings screen and key binding (client source set). They live here,
+ * without client classes, so a unit test checks that {@code en_us.json} and {@code ru_ru.json} have every
+ * one of them and that there is a label for every config key.
+ *
+ * <p>Unlike the server's chat lines ({@link Messages}) these need no English fallback: only a client that
+ * has the mod (and so its language files) ever shows them.
+ */
+public final class ConfigScreenTexts {
+	/** Every config key, in the file's order; the screen shows one entry for each. */
+	public static final List<String> SETTINGS = List.of("enabled", "ignoredDamageTypes", "cooldownTicks",
+			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "safeMobSpotCheck", "keepFacing",
+			"chatMessages", "chatBroadcast", "logging");
+
+	private static final String P = DamagePlayerSwap.MOD_ID + ".config.";
+
+	public static final String TITLE = P + "title";
+	public static final String CATEGORY = P + "category";
+	/** Where the settings are saved and when they apply. */
+	public static final String ABOUT = P + "about";
+	/** Shown on someone else's server: that server's own config counts there. */
+	public static final String REMOTE = P + "remote";
+	/** The settings could not be saved; argument: the reason. */
+	public static final String SAVE_FAILED = P + "save_failed";
+	/** The key binding was pressed, but Cloth Config is not installed. */
+	public static final String NO_CLOTH = P + "no_cloth";
+	/** The key binding's name in Options, Controls. */
+	public static final String KEY_OPEN = "key." + DamagePlayerSwap.MOD_ID + ".settings";
+
+	private ConfigScreenTexts() {
+	}
+
+	public static String label(String setting) {
+		return P + setting;
+	}
+
+	public static String tooltip(String setting) {
+		return P + setting + ".tooltip";
+	}
+
+	/** Every key above, for the language file test. */
+	static List<String> all() {
+		List<String> keys = new ArrayList<>(List.of(TITLE, CATEGORY, ABOUT, REMOTE, SAVE_FAILED, NO_CLOTH, KEY_OPEN));
+		for (String setting : SETTINGS) {
+			keys.add(label(setting));
+			keys.add(tooltip(setting));
+		}
+		return keys;
+	}
+}

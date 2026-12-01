@@ -3,7 +3,7 @@
 	"id": "damageplayerswap",
 	"version": "${version}",
 	"name": "Damage Player Swap",
-	"description": "Every time a player takes damage, they swap places with a random other player. In single player, with a random nearby mob.",
+	"description": "Every time a player takes damage, they swap places with a random other player. In single player, with a random nearby mob. Server-side; on a client with Cloth Config it adds a settings screen.",
 	"authors": [
 		"denis"
 	],
@@ -17,6 +17,12 @@
 	"entrypoints": {
 		"main": [
 			"io.github.dedon.damageplayerswap.DamagePlayerSwap"
+		],
+		"client": [
+			"io.github.dedon.damageplayerswap.client.DamagePlayerSwapClient"
+		],
+		"modmenu": [
+			"io.github.dedon.damageplayerswap.client.ModMenuIntegration"
 		]
 	},
 	"depends": {
@@ -24,5 +30,9 @@
 		"minecraft": "${minecraft_version}",
 		"java": ">=25",
 		"fabric-api": ">=${fabric_api_version}"
+	},
+	"suggests": {
+		"modmenu": "*",
+		"cloth-config": "*"
 	}
 }

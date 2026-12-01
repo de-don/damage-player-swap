@@ -8,11 +8,22 @@ plugins {
 version = "${project.mod_version}+${project.minecraft_version}"
 group = project.maven_group
 
-// Server-side mod: no client source set. Vanilla clients can join a server that has it.
+repositories {
+	// Mod Menu (the in-game "Mods" list with a "Config" button). Optional, client only.
+	maven { url = "https://maven.terraformersmc.com/releases/" }
+	// Cloth Config (draws the settings screen). Optional, client only.
+	maven { url = "https://maven.shedaniel.me/" }
+}
+
+// Server-side mod with an optional client part: src/client holds only the settings screen (Mod Menu,
+// Cloth Config, a key binding). A dedicated server never loads it, and vanilla clients can still join.
 loom {
+	splitEnvironmentSourceSets()
+
 	mods {
 		"damageplayerswap" {
 			sourceSet sourceSets.main
+			sourceSet sourceSets.client
 		}
 	}
 }
@@ -39,6 +50,23 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Optional settings screen, NOT needed for the mod to work (fabric.mod.json only "suggests" them).
+	// Only the client source set compiles against them, so the main code cannot use them by accident;
+	// localRuntime puts them into the dev runs only, never into the jar or the published POM.
+	clientCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+	clientCompileOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+		// Cloth brings its own Fabric API build; ours is above.
+		exclude(group: "net.fabricmc.fabric-api")
+	}
+	// `-PnoClientLibs` leaves them out of the dev runs too: `./gradlew runGameTest -PnoClientLibs` runs the
+	// gametest server the way a real server is set up, with neither of them installed.
+	if (!project.hasProperty("noClientLibs")) {
+		localRuntime "com.terraformersmc:modmenu:${project.modmenu_version}"
+		localRuntime("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
+	}
 
 	testImplementation platform("org.junit:junit-bom:5.13.4")
 	testImplementation "org.junit.jupiter:junit-jupiter"

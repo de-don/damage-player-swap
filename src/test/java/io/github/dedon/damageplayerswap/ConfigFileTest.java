@@ -40,7 +40,74 @@ class ConfigFileTest {
 		assertFalse(d.safeMobSpotCheck(), "the mob's spot is not checked by default");
 		assertTrue(d.keepFacing());
 		assertTrue(d.chatMessages());
+		assertFalse(d.chatBroadcast(), "by default only the swapped players are told");
 		assertTrue(d.logging());
+	}
+
+	@Test
+	void fileWithoutChatBroadcastGetsItAddedOff() throws Exception {
+		// A config of mod 0.1.0 has no chatBroadcast key; the layout version stays 1.
+		ConfigFile.Result result = loadText("{\"configVersion\": 1, \"chatMessages\": false}");
+		assertNull(result.error());
+		assertFalse(result.config().chatBroadcast());
+		assertFalse(result.config().chatMessages());
+		assertTrue(result.warnings().isEmpty(), result.warnings().toString());
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"chatBroadcast\": false"), text);
+		assertTrue(text.contains("\"_help_chatBroadcast\""), text);
+		assertTrue(text.contains("\"configVersion\": 1"), text);
+	}
+
+	@Test
+	void chatBroadcastIsReadOnItsOwn() throws Exception {
+		ConfigFile.Result on = loadText("{\"chatBroadcast\": true}");
+		assertTrue(on.config().chatBroadcast());
+		assertTrue(on.config().chatMessages(), "chatMessages keeps its default");
+		assertTrue(on.warnings().isEmpty(), on.warnings().toString());
+
+		ConfigFile.Result wrong = loadText("{\"chatBroadcast\": \"yes\"}");
+		assertFalse(wrong.config().chatBroadcast(), "a wrong type falls back to the default");
+		assertEquals(1, wrong.warnings().size(), wrong.warnings().toString());
+		assertTrue(wrong.warnings().get(0).startsWith("chatBroadcast:"), wrong.warnings().toString());
+		assertTrue(Files.readString(file()).contains("\"chatBroadcast\": \"yes\""), "the owner's value is kept as written");
+	}
+
+	@Test
+	void everyKeyOfTheFileIsAConfigKeyOfTheScreen() {
+		java.util.Set<String> keys = new java.util.HashSet<>(ConfigFile.KEYS);
+		keys.remove("configVersion");
+		assertEquals(keys, new java.util.HashSet<>(ConfigScreenTexts.SETTINGS));
+		assertEquals(ConfigScreenTexts.SETTINGS.size(), new java.util.HashSet<>(ConfigScreenTexts.SETTINGS).size());
+	}
+
+	@Test
+	void saveWritesEveryKeyAndKeepsTheOwnersExtras() throws Exception {
+		Files.createDirectories(file().getParent());
+		Files.writeString(file(), "{\"configVersion\": 1, \"_note\": \"mine\", \"futureKey\": 3, \"cooldownTicks\": \"x\"}");
+		SwapConfig wanted = new SwapConfig(true, List.of("minecraft:fall"), 5, true, false, 10, true, false, false, true, true);
+		assertNull(ConfigFile.save(file(), wanted));
+		String text = Files.readString(file());
+		assertTrue(text.contains("\"_note\": \"mine\"") && text.contains("\"futureKey\": 3"), text);
+		assertTrue(text.contains("\"cooldownTicks\": 5"), "the screen's value replaces a wrongly typed one: " + text);
+		ConfigFile.Result back = ConfigFile.load(file());
+		assertEquals(wanted, back.config());
+		assertFalse(Files.exists(ConfigFile.brokenCopy(file())));
+	}
+
+	@Test
+	void saveOverABrokenFileKeepsACopyOfIt() throws Exception {
+		Files.createDirectories(file().getParent());
+		Files.writeString(file(), "{ broken");
+		SwapConfig wanted = SwapConfig.DEFAULTS.withEnabled(false);
+		assertNull(ConfigFile.save(file(), wanted));
+		assertEquals("{ broken", Files.readString(ConfigFile.brokenCopy(file())));
+		assertEquals(wanted, ConfigFile.load(file()).config());
+	}
+
+	@Test
+	void saveCreatesAMissingFile() {
+		assertNull(ConfigFile.save(file(), SwapConfig.DEFAULTS));
+		assertEquals(SwapConfig.DEFAULTS, ConfigFile.load(file()).config());
 	}
 
 	@Test
@@ -80,8 +147,8 @@ class ConfigFileTest {
 		ConfigFile.Result result = loadText("""
 				{"configVersion": 1, "enabled": false, "ignoredDamageTypes": ["minecraft:fall"], "cooldownTicks": 0,
 				 "sameDimensionOnly": true, "mobFallback": false, "mobSearchRadius": 16, "safeMobSpotCheck": true, "keepFacing": false,
-				 "chatMessages": false, "logging": false}""");
-		SwapConfig expected = new SwapConfig(false, List.of("minecraft:fall"), 0, true, false, 16, true, false, false, false);
+				 "chatMessages": false, "chatBroadcast": true, "logging": false}""");
+		SwapConfig expected = new SwapConfig(false, List.of("minecraft:fall"), 0, true, false, 16, true, false, false, true, false);
 		assertNull(result.error());
 		assertEquals(expected, result.config());
 		assertTrue(result.warnings().isEmpty(), result.warnings().toString());

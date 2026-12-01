@@ -53,6 +53,13 @@ jobs:
           -Pminecraft_version=${{ matrix.minecraft }}
           -Pfabric_api_version=${{ matrix.fabric_api }}
           ${MOD_VERSION:+-Pmod_version=$MOD_VERSION}
+      - name: gametests without Mod Menu and Cloth Config
+        # Like a real server: the optional client libraries are not installed (they are in the dev runs
+        # of the build step above). The mod must load and every gametest pass without them.
+        run: >-
+          ./gradlew runGameTest -PnoClientLibs
+          -Pminecraft_version=${{ matrix.minecraft }}
+          -Pfabric_api_version=${{ matrix.fabric_api }}
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:

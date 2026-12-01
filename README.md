@@ -1,6 +1,7 @@
 # Damage Player Swap
 
-A server-side Fabric mod for Minecraft 26.1 - 26.3 (Java 25). Vanilla clients can join.
+A server-side Fabric mod for Minecraft 26.1 - 26.3 (Java 25). Vanilla clients can join. Installed on a
+client as well, it adds an optional settings screen.
 
 Every time a player takes damage, they swap places with a random other player on the server, in the
 same tick, dimension included. Alone (or in single player) you swap with a random nearby mob instead.
@@ -15,6 +16,9 @@ same tick, dimension included. Alone (or in single player) you swap with a rando
   (that Fabric API also runs on 26.1 and 26.1.1), 0.161.0+26.2 for 26.2, 0.167.0+26.3 for 26.3. Older
   Fabric API builds are refused by the loader with a message naming the version needed.
 - Java 25
+- Optional, client only, for the settings screen: [Cloth Config](https://modrinth.com/mod/cloth-config)
+  and [Mod Menu](https://modrinth.com/mod/modmenu) (built against Cloth Config 26.1.154 and Mod Menu
+  18.0.0). The mod works without them.
 
 ## Installation
 
@@ -22,6 +26,10 @@ Pick the jar for your exact Minecraft version and put it and Fabric API into the
 **server**. Players don't need the mod: it
 runs only on the server, and vanilla clients (without Fabric) can join and get swapped like everyone
 else. In single player, put it into your own `mods` folder (the integrated server runs it).
+
+The client part is optional. With the mod in your own `mods` folder you also get the settings screen
+(needs Cloth Config) and the chat lines in your own language instead of English. Without Cloth Config or
+Mod Menu nothing breaks: you just have no screen, or no "Config" button.
 
 ## Features
 
@@ -52,8 +60,10 @@ else. In single player, put it into your own `mods` folder (the integrated serve
   mob whose spot is also safe for you is picked: not in, on or above lava, fire or other harmful blocks,
   not above the void, not with your head under water. If no mob nearby fits, nothing happens. Tamed,
   named and leashed mobs can be picked (a leash breaks when its mob is moved away).
-- Chat messages tell the swapped players what happened (`chatMessages`); every swap is logged (`logging`).
-  Texts are in English and Russian; players with a vanilla client see English.
+- Chat messages tell the swapped players what happened (`chatMessages`). With `chatBroadcast` every
+  player on the server is told about each swap ("A took damage and swapped places with B"); nobody gets
+  two lines about one swap. Every swap is logged (`logging`). Texts are in English and Russian; players
+  with a vanilla client see English.
 
 ## Commands
 
@@ -61,7 +71,7 @@ Operators only (permission level 2). `/dps` is short for `/damageplayerswap`.
 
 | command | what it does |
 |---|---|
-| `/dps status` (or just `/dps`) | on / off / paused, how many players are in play (all dimensions), cooldown, mob fallback |
+| `/dps status` (or just `/dps`) | on / off / paused, how many players are in play (all dimensions), cooldown, mob fallback, who gets chat messages |
 | `/dps pause` | stop swapping until `/dps resume` or until the server stops (not saved) |
 | `/dps resume` | swap again |
 | `/dps reload` | read the config file again; a file that is not valid JSON keeps the current settings |
@@ -83,7 +93,20 @@ and fall back to their defaults; a file that is not valid JSON is left untouched
 | `safeMobSpotCheck` | `false` | mob fallback only picks a mob whose spot is safe for you (no lava, fire, void, water over the head) |
 | `keepFacing` | `true` | each player (or mob) keeps their own yaw/pitch |
 | `chatMessages` | `true` | tell the swapped players what happened |
+| `chatBroadcast` | `false` | tell every player on the server about each swap, whatever `chatMessages` says (see below) |
 | `logging` | `true` | log every swap |
+
+Chat messages about a swap:
+
+| `chatMessages` | `chatBroadcast` | the two swapped players | everybody else |
+|---|---|---|---|
+| `true` | `false` | their own line ("You took damage and swapped places with B", "A took damage and swapped places with you") | nothing |
+| `true` | `true` | their own line | "A took damage and swapped places with B" |
+| `false` | `true` | "A took damage and swapped places with B" | "A took damage and swapped places with B" |
+| `false` | `false` | nothing | nothing |
+
+For a swap with a mob the broadcast reads "A took damage and swapped places with a creature nearby:
+Cow". The server log is not affected (that is `logging`).
 
 The damage type tag `damageplayerswap:ignored` (changeable by a datapack) holds only the void
 (`minecraft:out_of_world`), the damage a player takes when falling out of the world. Other damage there
@@ -91,13 +114,31 @@ does not swap either, nor does removing the void from this tag: below the bottom
 swapped (that would drop the partner into the void). `/kill` needs no entry: it kills, and a hit that
 kills never swaps.
 
+## Settings screen (optional)
+
+On a client that has this mod and Cloth Config:
+
+- with Mod Menu: Mods, Damage Player Swap, the "Config" button;
+- without Mod Menu: set a key for "Damage Player Swap settings" in Options, Controls (Miscellaneous; no
+  key by default) and press it in game.
+
+The screen has every setting of the config file, with a tooltip each, and saves to this game's
+`config/damageplayerswap.json`. In a single player world (or a LAN world you host) the new settings
+apply as soon as you save, like `/dps reload`. On someone else's server the screen says so: there the
+server's own config file and `/dps` count, and the screen only changes your single player settings. To
+change a dedicated server, edit its config file and run `/dps reload`.
+
 ## Building
 
 `./gradlew build` builds the jar and runs the unit tests (pure logic: config, damage filter, partner and
 mob choice, cooldown, safe spots) and the gametests (a real dedicated test server with mock players:
 swaps, deaths by a hit, a fall and a cactus, the totem of undying, cooldown, ignored damage, fall
 damage after a swap, mob fallback with and without `safeMobSpotCheck`, `never_swap`, no swap below the
-world, no recursion, commands).
+world, no recursion, chat lines with and without `chatBroadcast`, commands). The settings screen is
+compiled on every version but not opened by any test.
+
+`./gradlew runGameTest -PnoClientLibs` runs the gametests without Mod Menu and Cloth Config on the
+server, as on a real server (CI does this too).
 
 This builds `build/libs/damageplayerswap-<mod version>+26.1.2.jar` for the default version of
 `gradle.properties`. Another Minecraft version: `./gradlew build -Pminecraft_version=<version>

@@ -40,26 +40,28 @@ import java.util.Set;
  */
 final class ConfigFile {
 	/**
-	 * Version of the file layout. 1: mod 0.1.0 (a file without {@code safeMobSpotCheck} simply gets the key
-	 * added with its default on the next load, so the layout version stays 1).
+	 * Version of the file layout. 1: mod 0.1.0 and 0.2.0. A file without a newer key ({@code safeMobSpotCheck},
+	 * {@code chatBroadcast} in 0.2.0) simply gets the key added with its default on the next load, so the
+	 * layout version stays 1.
 	 */
 	static final int CONFIG_VERSION = 1;
 	static final String FILE_NAME = DamagePlayerSwap.MOD_ID + ".json";
 
-	private static final Map<String, String> HELP = Map.of(
-			"enabled", "Master switch. false = taking damage never swaps anybody.",
-			"ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds only the void (falling out of the world); a datapack can change it. A hit that kills never swaps anyway. Use [] to let every damage type cause swaps.",
-			"cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown.",
-			"sameDimensionOnly", "Only swap with players in the same dimension.",
-			"mobFallback", "When no other player can be swapped with, swap with a random living mob within mobSearchRadius blocks in the same dimension instead (makes the mod work in single player). Entity types in the tag #damageplayerswap:never_swap (the ender dragon, the wither, armor stands, mannequins; a datapack can change it) are never picked.",
-			"mobSearchRadius", "How far to look for a mob for the mob fallback, in blocks (" + SwapConfig.MIN_MOB_SEARCH_RADIUS + ".." + SwapConfig.MAX_MOB_SEARCH_RADIUS + ").",
-			"safeMobSpotCheck", "Mob fallback only. true = swap only with a mob whose spot is safe for the player (no lava, fire, cactus or other harmful block in or under it, no fall into lava or the void, eyes not under water, nobody stuck in blocks); mobs with an unsafe spot are skipped. false (default) = the mob's spot is not checked, like a player's spot.",
-			"keepFacing", "Each swapped entity keeps looking where it looked. false = each takes over the other's view direction.",
-			"chatMessages", "Tell the swapped players what happened.",
-			"logging", "Write every swap to the server log.");
+	private static final Map<String, String> HELP = Map.ofEntries(
+			Map.entry("enabled", "Master switch. false = taking damage never swaps anybody."),
+			Map.entry("ignoredDamageTypes", "Damage types that do NOT cause a swap, as ids or #tags, e.g. [\"minecraft:fall\", \"#minecraft:is_fire\"]. The \"minecraft:\" prefix is optional. The default tag #damageplayerswap:ignored holds only the void (falling out of the world); a datapack can change it. A hit that kills never swaps anyway. Use [] to let every damage type cause swaps."),
+			Map.entry("cooldownTicks", "Minimum ticks between two swaps caused by the same player (20 ticks = 1 second). 0 = no cooldown."),
+			Map.entry("sameDimensionOnly", "Only swap with players in the same dimension."),
+			Map.entry("mobFallback", "When no other player can be swapped with, swap with a random living mob within mobSearchRadius blocks in the same dimension instead (makes the mod work in single player). Entity types in the tag #damageplayerswap:never_swap (the ender dragon, the wither, armor stands, mannequins; a datapack can change it) are never picked."),
+			Map.entry("mobSearchRadius", "How far to look for a mob for the mob fallback, in blocks (" + SwapConfig.MIN_MOB_SEARCH_RADIUS + ".." + SwapConfig.MAX_MOB_SEARCH_RADIUS + ")."),
+			Map.entry("safeMobSpotCheck", "Mob fallback only. true = swap only with a mob whose spot is safe for the player (no lava, fire, cactus or other harmful block in or under it, no fall into lava or the void, eyes not under water, nobody stuck in blocks); mobs with an unsafe spot are skipped. false (default) = the mob's spot is not checked, like a player's spot."),
+			Map.entry("keepFacing", "Each swapped entity keeps looking where it looked. false = each takes over the other's view direction."),
+			Map.entry("chatMessages", "Tell the swapped players what happened (each gets a message about their own swap)."),
+			Map.entry("chatBroadcast", "true = every player on the server gets a chat message about each swap (\"A took damage and swapped places with B\"), whatever chatMessages says. The swapped players still get only one message: their own one if chatMessages is true, otherwise this one. false (default) = only the swapped players are told (if chatMessages is true)."),
+			Map.entry("logging", "Write every swap to the server log."));
 
-	private static final Set<String> KEYS = Set.of("configVersion", "enabled", "ignoredDamageTypes", "cooldownTicks",
-			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "safeMobSpotCheck", "keepFacing", "chatMessages", "logging");
+	static final Set<String> KEYS = Set.of("configVersion", "enabled", "ignoredDamageTypes", "cooldownTicks",
+			"sameDimensionOnly", "mobFallback", "mobSearchRadius", "safeMobSpotCheck", "keepFacing", "chatMessages", "chatBroadcast", "logging");
 
 	/**
 	 * @param config   the settings to use (defaults if the file was unusable)
@@ -141,8 +143,10 @@ final class ConfigFile {
 		boolean safeMobSpot = readBoolean(root, rejected, "safeMobSpotCheck", d.safeMobSpotCheck(), warnings);
 		boolean keepFacing = readBoolean(root, rejected, "keepFacing", d.keepFacing(), warnings);
 		boolean chat = readBoolean(root, rejected, "chatMessages", d.chatMessages(), warnings);
+		boolean broadcast = readBoolean(root, rejected, "chatBroadcast", d.chatBroadcast(), warnings);
 		boolean logging = readBoolean(root, rejected, "logging", d.logging(), warnings);
-		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, safeMobSpot, keepFacing, chat, logging);
+		return new SwapConfig(enabled, ignored, cooldown, sameDimension, mobFallback, radius, safeMobSpot, keepFacing,
+				chat, broadcast, logging);
 	}
 
 	private static boolean readBoolean(JsonObject root, Set<String> rejected, String key, boolean fallback, List<String> warnings) {
@@ -234,6 +238,7 @@ final class ConfigFile {
 		add(out, "safeMobSpotCheck", new JsonPrimitive(config.safeMobSpotCheck()));
 		add(out, "keepFacing", new JsonPrimitive(config.keepFacing()));
 		add(out, "chatMessages", new JsonPrimitive(config.chatMessages()));
+		add(out, "chatBroadcast", new JsonPrimitive(config.chatBroadcast()));
 		add(out, "logging", new JsonPrimitive(config.logging()));
 		for (String key : rejected) {
 			if (original.has(key)) {
@@ -254,28 +259,69 @@ final class ConfigFile {
 		out.add(key, value);
 	}
 
+	/**
+	 * Writes {@code config} to the file, for the settings screen. Like a load's rewrite, the owner's unknown
+	 * keys and own {@code _} comments in the file are kept; a value of the wrong type is replaced, since the
+	 * screen sets every key. A file that is not a JSON object is first copied to {@code <name>.broken}
+	 * (replacing an older copy), so nothing the owner wrote is lost. A file from a newer mod version is
+	 * rewritten too (its unknown keys are kept): saving the screen is an explicit request.
+	 *
+	 * @return null when written, otherwise why not (the file is then unchanged)
+	 */
+	static String save(Path path, SwapConfig config) {
+		JsonObject original = new JsonObject();
+		try {
+			if (Files.exists(path)) {
+				JsonElement parsed = null;
+				try {
+					parsed = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8));
+				} catch (Exception e) {
+					// Not JSON, or not readable as UTF-8: kept aside below.
+				}
+				if (parsed != null && parsed.isJsonObject()) {
+					original = parsed.getAsJsonObject();
+				} else {
+					Files.copy(path, brokenCopy(path), StandardCopyOption.REPLACE_EXISTING);
+				}
+			}
+			write(path, render(config, original, Set.of()));
+			return null;
+		} catch (IOException e) {
+			return "could not write " + path + ": " + e;
+		}
+	}
+
+	/** Where {@link #save} keeps a file it could not read. */
+	static Path brokenCopy(Path path) {
+		return path.resolveSibling(path.getFileName() + ".broken");
+	}
+
 	/** Writes the normalized file unless it already says exactly that. Failures only warn. */
 	private static void writeIfChanged(Path path, String text, String oldText, List<String> warnings) {
 		if (text.equals(oldText)) {
 			return;
 		}
 		try {
-			Path dir = path.toAbsolutePath().getParent();
-			Files.createDirectories(dir);
-			// Write a temp file and move it over, so a crash mid-write never leaves half a config behind.
-			Path tmp = Files.createTempFile(dir, FILE_NAME, ".tmp");
-			try {
-				Files.writeString(tmp, text, StandardCharsets.UTF_8);
-				try {
-					Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-				} catch (AtomicMoveNotSupportedException e) {
-					Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-				}
-			} finally {
-				Files.deleteIfExists(tmp);
-			}
+			write(path, text);
 		} catch (IOException e) {
 			warnings.add("could not write " + path + ": " + e);
+		}
+	}
+
+	private static void write(Path path, String text) throws IOException {
+		Path dir = path.toAbsolutePath().getParent();
+		Files.createDirectories(dir);
+		// Write a temp file and move it over, so a crash mid-write never leaves half a config behind.
+		Path tmp = Files.createTempFile(dir, FILE_NAME, ".tmp");
+		try {
+			Files.writeString(tmp, text, StandardCharsets.UTF_8);
+			try {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			} catch (AtomicMoveNotSupportedException e) {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+			}
+		} finally {
+			Files.deleteIfExists(tmp);
 		}
 	}
 }

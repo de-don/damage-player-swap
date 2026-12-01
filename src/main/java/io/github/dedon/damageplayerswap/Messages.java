@@ -26,10 +26,14 @@ final class Messages {
 
 	private static final String P = DamagePlayerSwap.MOD_ID + ".";
 
-	// --- Swaps (chatMessages) ----------------------------------------------------------------------
+	// --- Swaps (chatMessages): the swapped players ----------------------------------------------------------------------
 	static final Msg SWAP_PLAYER = new Msg(P + "swap.player", "You took damage and swapped places with %s.");
 	static final Msg SWAP_PARTNER = new Msg(P + "swap.partner", "%s took damage and swapped places with you.");
 	static final Msg SWAP_MOB = new Msg(P + "swap.mob", "You took damage and swapped places with %s (no other player to swap with).");
+	// --- Swaps (chatBroadcast): everybody else -----------------------------------------------------
+	static final Msg SWAP_BROADCAST = new Msg(P + "swap.broadcast", "%s took damage and swapped places with %s.");
+	static final Msg SWAP_BROADCAST_MOB = new Msg(P + "swap.broadcast_mob",
+			"%s took damage and swapped places with a creature nearby: %s.");
 
 	// --- /dps (permission level 2) -----------------------------------------------------------------
 	static final Msg STATUS_ON = new Msg(P + "command.status.on", "Swapping on damage: on.");
@@ -44,6 +48,11 @@ final class Messages {
 	static final Msg STATUS_MOBS_ON = new Msg(P + "command.status.mobs_on",
 			"Mob fallback: on, mobs within %s blocks.");
 	static final Msg STATUS_MOBS_OFF = new Msg(P + "command.status.mobs_off", "Mob fallback: off.");
+	static final Msg STATUS_CHAT_EVERYONE = new Msg(P + "command.status.chat_everyone",
+			"Chat messages about swaps: to every player on the server.");
+	static final Msg STATUS_CHAT_SWAPPED = new Msg(P + "command.status.chat_swapped",
+			"Chat messages about swaps: only to the swapped players.");
+	static final Msg STATUS_CHAT_OFF = new Msg(P + "command.status.chat_off", "Chat messages about swaps: off.");
 
 	static final Msg PAUSE_DONE = new Msg(P + "command.pause.done",
 			"Swapping on damage paused (until /dps resume or the server stops).");
@@ -59,9 +68,9 @@ final class Messages {
 
 	/** All of the above, for the test that compares them with the language files. */
 	static final List<Msg> ALL = List.of(
-			SWAP_PLAYER, SWAP_PARTNER, SWAP_MOB,
+			SWAP_PLAYER, SWAP_PARTNER, SWAP_MOB, SWAP_BROADCAST, SWAP_BROADCAST_MOB,
 			STATUS_ON, STATUS_DISABLED, STATUS_PAUSED, STATUS_PLAYERS, STATUS_SAME_DIMENSION,
-			STATUS_MOBS_ON, STATUS_MOBS_OFF,
+			STATUS_MOBS_ON, STATUS_MOBS_OFF, STATUS_CHAT_EVERYONE, STATUS_CHAT_SWAPPED, STATUS_CHAT_OFF,
 			PAUSE_DONE, PAUSE_ALREADY, RESUME_DONE, RESUME_ALREADY,
 			RELOAD_DONE, RELOAD_WARNINGS, RELOAD_FAILED);
 }
