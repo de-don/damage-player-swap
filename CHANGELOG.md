@@ -20,6 +20,12 @@
   local file. Values that are not usable (a damage type that does not exist, ...) are reported in the
   chat with the number of warnings; details in the log. Every single player world reads the config file
   when it starts.
+- Damage types are a collapsed section ("Damage types that swap") with one switch per common damage type
+  (fall, fire, lava, drowning, explosions, mob and player attacks, arrows, ...; names in English and
+  Russian): on = that damage causes a swap, off = it doesn't. Falling out of the world (the void) is shown
+  but always ignored and cannot be switched on. The config file is unchanged: `ignoredDamageTypes` still
+  takes damage type ids and `#tags`, and the screen keeps entries it has no switch for (tags such as
+  `#damageplayerswap:ignored` or `#minecraft:is_fire`, other mods' damage types) as they are.
 - On Minecraft 26.2 and 26.3 the screen is not opened with a Cloth Config made for 26.1 (it would crash
   the game when the screen closes); the chat says why. Cloth Config and Mod Menu need builds for your
   Minecraft version.

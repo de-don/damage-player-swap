@@ -809,3 +809,66 @@ follows.
 - All swap chat lines (`swap.player`, `swap.partner`, `swap.mob`, `swap.broadcast`, `swap.broadcast_mob`) are now the same
   short text `Swap: A ⇄ B` (ru: `Обмен: A ⇄ B`), A = the player who took damage, B = the partner (player or mob).
   The five keys stay, so recipients and tests are unchanged and a datapack/resource pack can still style them apart.
+
+## Step 9: damage types as switches on the settings screen (0.2.0)
+
+### A collapsed section of switches instead of a text list
+- `ignoredDamageTypes` was a Cloth string list (`startStrList`). It is now `entry.startSubCategory(...)`
+  (collapsed by default) holding one `startBooleanToggle` per common damage type. A switch means "this
+  damage type causes a swap": on by default, off = its id is in `ignoredDamageTypes`. User decision.
+- The mapping lives in `DamageTypeToggles` (main source set, no Minecraft or Cloth types, unit-tested):
+  `swapStates(list)` (switch states), `otherEntries(list)` (what no switch stands for), `apply(list, states)`
+  (the list to save). `apply` keeps the original entries in their order, drops switched types that are on
+  again and appends newly switched-off types in the screen's order, so untouched switches save the same
+  (normalized) list.
+- The file format does not change (0.1 compatibility): still a JSON list of ids and `#tags`.
+- Alternatives: a multi-select / "add entry" list (rejected by the user), a dropdown per entry (same
+  problem: the player has to know ids).
+
+### Which damage types get a switch
+- 31 common types a player may want to turn off, all checked in `data/minecraft/damage_type/` of the
+  26.1.2 jar: fall, in_fire, on_fire, lava, hot_floor, cactus, sweet_berry_bush, drown, starve, in_wall,
+  fly_into_wall, freeze, lightning_bolt, explosion, player_explosion, magic, wither, mob_attack,
+  player_attack, arrow, trident, fireball, thorns, falling_anvil, falling_block, stalagmite,
+  falling_stalactite, cramming, dragon_breath, sonic_boom, generic. The proposal's "anvil" is
+  `falling_anvil` in the registry. One id per switch (pairs such as explosion/player_explosion are two
+  switches): a switch standing for several ids would have no clear state when only some are listed.
+- Left out (rarer or covered by the death rule): campfire, dry_out, ender_pearl, indirect_magic, wither_skull,
+  mob_projectile, spit, wind_charge, fireworks, unattributed_fireball, thrown, sting, spear, mace_smash,
+  mob_attack_no_aggro, bad_respawn_point, outside_border, generic_kill. They can still be put in the file.
+- New gametest `settingsScreenDamageTypesExist` checks every switch id (and the void) in the damage type
+  registry, so the version matrix catches a type renamed or removed in 26.2/26.3.
+
+### The void: a locked switch
+- `minecraft:out_of_world` is shown as the last row, off, with "Always ignored" instead of Yes/No and a
+  tooltip. Cloth 26.1.154 supports disabled entries: `FieldBuilder.setRequirement(Requirement)` sets the
+  entry's enable requirement, `DynamicEntryListWidget.Entry.tick()` evaluates it (`SubCategoryListEntry.tick`
+  ticks its children) and `BooleanListEntry` sets its button `active = isEditable()`, which is false when
+  the entry is not enabled. `setEditable(false)` is also called so the button is inactive from the first
+  frame, before the first tick. Checked with javap on the 26.1.154 jar; this needs no text-only fallback.
+- The void row is not part of the save: `apply` ignores it, and `minecraft:out_of_world` or
+  `#damageplayerswap:ignored` in the list are "other entries", kept as they are. The screen never adds them
+  back if a player removed them from the file by hand: the void never swaps anyway, because a player below
+  the bottom of the world is never swapped (`WorldBottom`, step 5), and the out-of-world damage only
+  happens 64 blocks below it.
+
+### Tags and unknown entries
+- Entries without a switch (tags like `#minecraft:is_fire`, other mods' ids, malformed entries) are kept in
+  their place; the section lists them in a grey line ("Also in the list, kept as they are: ...").
+- Tags are not expanded into switches: which types a tag holds is only known in a world (datapacks can
+  change it), and the screen may be open on the title screen. So a switch only shows whether its own id is
+  listed. A tag that covers a switched type (`#minecraft:is_fire` and `lava`) does not break saving: the
+  switch shows on, switching it off adds `minecraft:lava` next to the tag, switching it on again removes
+  only the id; the tag still ignores lava in game. The tooltip and the grey line say that file entries
+  still apply. Alternative (resolving tags through the integrated server's registry) rejected: not
+  available on the title screen or on a remote server, and it would make the switch state depend on
+  where the screen was opened.
+- Input is normalized like the file (`IdFilter.normalize`: case, missing `minecraft:`, duplicates), so
+  `"FALL"` in the file shows the fall switch off and is saved as `minecraft:fall`, once.
+
+### Matrix run locally
+- `./gradlew build` and `./gradlew runGameTest -PnoClientLibs` on 26.1, 26.1.1, 26.1.2 (0.155.3+26.1.2),
+  26.2 (0.161.0+26.2) and 26.3 (0.167.0+26.3): all ten runs passed, client code compiled on each,
+  91 unit tests and 49 gametests (including `settingsScreenDamageTypesExist`) passed in every run.
+- **Not possible here:** opening the screen (collapsed section, locked void row, tooltips) needs a
+  Minecraft client; the Cloth behaviour was checked against the 26.1.154 bytecode only.

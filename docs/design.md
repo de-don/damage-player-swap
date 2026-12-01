@@ -67,6 +67,10 @@ Damage type filter works like in the sister mod damageblockswap (ids and #tags, 
   crash (the key binding then says so in the chat), without Mod Menu only the key binding opens it. A
   Cloth build made for an older Minecraft that would crash this one when the screen closes counts as no
   Cloth (the chat names its version).
+- `ignoredDamageTypes` is shown as a collapsed sub-category with one switch per common damage type
+  (`DamageTypeToggles.TYPES`, localized names): on = causes a swap, off = the id is in the list. The void
+  (`minecraft:out_of_world`) is a locked row, always ignored. The file format is unchanged (ids and
+  `#tags`); entries without a switch (tags, modded ids, the void, malformed entries) are kept on save.
 - The screen shows every config key (labels and tooltips en_us + ru_ru) and edits this game's
   `config/damageplayerswap.json`. In single player (or a LAN world this game hosts) saving applies the
   settings at once, like `/dps reload`. On someone else's server it says that the server's own config and

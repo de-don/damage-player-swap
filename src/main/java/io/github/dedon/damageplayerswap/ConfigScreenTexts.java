@@ -38,6 +38,16 @@ public final class ConfigScreenTexts {
 	public static final String SAVED_WITH_WARNINGS = P + "saved_with_warnings";
 	/** The key binding's name in Options, Controls. */
 	public static final String KEY_OPEN = "key." + DamagePlayerSwap.MOD_ID + ".settings";
+	/** First line inside the damage type section: what a switch means. */
+	public static final String DAMAGE_TYPES_HINT = P + "damage_types.hint";
+	/** Tooltip of every damage type switch ({@link DamageTypeToggles#TYPES}). */
+	public static final String DAMAGE_TYPE_TOOLTIP = P + "damage_types.switch.tooltip";
+	/** The void row's state text instead of Yes/No: it is always ignored. */
+	public static final String VOID_STATE = P + "damage_types.void.state";
+	/** Tooltip of the void row. */
+	public static final String VOID_TOOLTIP = P + "damage_types.void.tooltip";
+	/** Entries of the list no switch stands for (tags, other mods' ids), kept as they are; argument: them. */
+	public static final String OTHER_ENTRIES = P + "damage_types.other";
 
 	private ConfigScreenTexts() {
 	}
@@ -50,13 +60,22 @@ public final class ConfigScreenTexts {
 		return P + setting + ".tooltip";
 	}
 
+	/** A damage type's name on the screen, e.g. {@code damageplayerswap.config.damage_type.fall}. */
+	public static String damageType(String id) {
+		return P + "damage_type." + DamageTypeToggles.path(id);
+	}
+
 	/** Every key above, for the language file test. */
 	static List<String> all() {
 		List<String> keys = new ArrayList<>(List.of(TITLE, CATEGORY, ABOUT, REMOTE, SAVE_FAILED, NO_CLOTH, OLD_CLOTH,
-				SAVED_WITH_WARNINGS, KEY_OPEN));
+				SAVED_WITH_WARNINGS, KEY_OPEN, DAMAGE_TYPES_HINT, DAMAGE_TYPE_TOOLTIP, VOID_STATE, VOID_TOOLTIP,
+				OTHER_ENTRIES));
 		for (String setting : SETTINGS) {
 			keys.add(label(setting));
 			keys.add(tooltip(setting));
+		}
+		for (String id : DamageTypeToggles.shown()) {
+			keys.add(damageType(id));
 		}
 		return keys;
 	}

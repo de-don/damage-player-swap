@@ -1129,4 +1129,14 @@ public class SwapGameTest {
 		assertAt(helper, b, posB, "b");
 		s.finish();
 	}
+
+	/** Every damage type of the settings screen's switches (and the void row) exists in this version. */
+	@GameTest
+	public void settingsScreenDamageTypesExist(GameTestHelper helper) {
+		var registry = helper.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE);
+		for (String id : DamageTypeToggles.shown()) {
+			helper.assertTrue(registry.containsKey(Identifier.parse(id)), "unknown damage type " + id);
+		}
+		helper.succeed();
+	}
 }

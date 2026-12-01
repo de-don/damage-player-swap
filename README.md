@@ -126,7 +126,13 @@ On a client that has this mod and Cloth Config:
 - without Mod Menu: set a key for "Damage Player Swap settings" in Options, Controls (Miscellaneous; no
   key by default) and press it in game.
 
-The screen has every setting of the config file, with a tooltip each, and saves to this game's
+The screen has every setting of the config file, with a tooltip each. Damage types are a collapsed
+section, "Damage types that swap": unfold it and switch off the damage that should not swap you (fall,
+fire, lava, drowning, explosions, mob and player attacks, arrows and other common types). Falling out of
+the world is listed but always ignored. The file still takes any damage type id or `#tag`; entries the
+screen has no switch for (tags such as `#minecraft:is_fire`, other mods' damage types) are kept as they
+are when you save, and a tag is not shown as switches (a switch only says whether its own id is listed).
+The screen saves to this game's
 `config/damageplayerswap.json`. In a single player world (or a LAN world you host) the new settings
 apply as soon as you save, like `/dps reload`. On someone else's server the screen says so: there the
 server's own config file and `/dps` count, and the screen only changes your single player settings. To
