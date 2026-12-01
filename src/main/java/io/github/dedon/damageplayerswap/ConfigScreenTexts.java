@@ -48,6 +48,10 @@ public final class ConfigScreenTexts {
 	public static final String VOID_TOOLTIP = P + "damage_types.void.tooltip";
 	/** Entries of the list no switch stands for (tags, other mods' ids), kept as they are; argument: them. */
 	public static final String OTHER_ENTRIES = P + "damage_types.other";
+	/** Warning when the list holds tags other than the mod's own: they may cover switches; argument: them. */
+	public static final String TAGS_WARNING = P + "damage_types.tags_warning";
+	/** Chat line when Cloth Config's API does not match the screen (a {@code LinkageError}). */
+	public static final String CLOTH_MISMATCH = P + "cloth_mismatch";
 
 	private ConfigScreenTexts() {
 	}
@@ -69,7 +73,7 @@ public final class ConfigScreenTexts {
 	static List<String> all() {
 		List<String> keys = new ArrayList<>(List.of(TITLE, CATEGORY, ABOUT, REMOTE, SAVE_FAILED, NO_CLOTH, OLD_CLOTH,
 				SAVED_WITH_WARNINGS, KEY_OPEN, DAMAGE_TYPES_HINT, DAMAGE_TYPE_TOOLTIP, VOID_STATE, VOID_TOOLTIP,
-				OTHER_ENTRIES));
+				OTHER_ENTRIES, TAGS_WARNING, CLOTH_MISMATCH));
 		for (String setting : SETTINGS) {
 			keys.add(label(setting));
 			keys.add(tooltip(setting));

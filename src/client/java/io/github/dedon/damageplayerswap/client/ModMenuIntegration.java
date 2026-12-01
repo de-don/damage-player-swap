@@ -19,6 +19,9 @@ public class ModMenuIntegration implements ModMenuApi {
 		if (DamagePlayerSwapClient.clothProblem() != null) {
 			return ModMenuApi.super.getModConfigScreenFactory();
 		}
-		return ClothConfigScreen::create;
+		return parent -> {
+			net.minecraft.client.gui.screens.Screen screen = DamagePlayerSwapClient.createScreen(parent);
+			return screen != null ? screen : parent;
+		};
 	}
 }

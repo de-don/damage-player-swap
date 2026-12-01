@@ -23,6 +23,8 @@ public final class DamageTypeToggles {
 	 * below the bottom of the world is never swapped, {@link WorldBottom}), and it stays in
 	 * {@code #damageplayerswap:ignored}.
 	 */
+	public static final String IGNORED_TAG = "#damageplayerswap:ignored";
+
 	public static final String VOID = "minecraft:out_of_world";
 
 	/**
@@ -95,6 +97,20 @@ public final class DamageTypeToggles {
 		List<String> result = new ArrayList<>();
 		for (String entry : IdFilter.normalize(ignoredDamageTypes)) {
 			if (!TYPES.contains(entry)) {
+				result.add(entry);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * The tags in the list other than {@code #damageplayerswap:ignored}: they may cover a switched type, and
+	 * the switches do not know (tags are not expanded), so the screen warns about them.
+	 */
+	public static List<String> coveringTags(List<String> ignoredDamageTypes) {
+		List<String> result = new ArrayList<>();
+		for (String entry : otherEntries(ignoredDamageTypes)) {
+			if (entry.startsWith("#") && !entry.equals(IGNORED_TAG)) {
 				result.add(entry);
 			}
 		}

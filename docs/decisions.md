@@ -851,8 +851,16 @@ follows.
   back if a player removed them from the file by hand: the void never swaps anyway, because a player below
   the bottom of the world is never swapped (`WorldBottom`, step 5), and the out-of-world damage only
   happens 64 blocks below it.
+- **Review fix (wording):** the claim "never swaps" was too strong. If the tag entry is removed by hand,
+  `/damage @s 1 minecraft:out_of_world` (or another mod's damage) above the bottom of the world can still
+  swap. The row now says "Ignored" and the tooltip says it is in the tag and that nobody is swapped below
+  the world; it no longer promises more. The README/design statements about `WorldBottom` were already
+  accurate.
 
 ### Tags and unknown entries
+- **Review fix:** when the list holds a tag other than `#damageplayerswap:ignored` (`coveringTags`), the
+  section shows a yellow warning line that the switches do not account for it (a switch may read On while
+  the tag ignores the type). Still no expansion of tags, for the reason below.
 - Entries without a switch (tags like `#minecraft:is_fire`, other mods' ids, malformed entries) are kept in
   their place; the section lists them in a grey line ("Also in the list, kept as they are: ...").
 - Tags are not expanded into switches: which types a tag holds is only known in a world (datapacks can
@@ -872,3 +880,25 @@ follows.
   91 unit tests and 49 gametests (including `settingsScreenDamageTypesExist`) passed in every run.
 - **Not possible here:** opening the screen (collapsed section, locked void row, tooltips) needs a
   Minecraft client; the Cloth behaviour was checked against the 26.1.154 bytecode only.
+
+## Step 9 review fixes
+
+- **Stale snapshot (fixed):** the saving runnable now re-reads `ConfigAccess.current()` for the "other
+  entries", so a `/dps reload` or hand edit while the screen is open is not overwritten for those entries.
+  The switches themselves still write the state shown on the screen (the user's last view).
+- **Cloth API (checked with javap on 26.1.154):** `FieldBuilder.setRequirement(Requirement)` (final,
+  public), `AbstractConfigListEntry.setEditable/isEditable` and `BooleanListEntry` setting
+  `Button.active = isEditable()` all exist. Against another Cloth build a `LinkageError` is now caught
+  around `ClothConfigScreen.create` (`DamagePlayerSwapClient.createScreen`, used by the key binding and by
+  Mod Menu): a chat line (`cloth_mismatch`) and a stderr line, no crash. The logger is not used because
+  I did not check whether slf4j is on the client compile classpath; stderr avoids the question.
+- **Wiring test (not done):** `toConfig` is a few lines of `getValue()` calls that need Cloth entries; a
+  client unit test would need Cloth on the test classpath (it is `clientCompileOnly`). The pure part
+  (`apply`) is tested; the wiring is covered by compilation and needs a manual check in a client.
+- **Hiding switches whose id is missing in the registry (not done):** it would make the screen depend on an
+  open world (not available on the title screen). The `settingsScreenDamageTypesExist` gametest on the
+  version matrix is the guard; a type renamed later is fixed by changing `TYPES`.
+- **Tooltip about types without a switch (fixed):** the section hint now names mob projectiles, spit, wind
+  charge and sting as file-only. The "Click to unfold" wording (item 8) is left as is.
+- **Not verifiable without a client:** how the collapsed section, the locked void row and the new warning
+  line look and behave.

@@ -26,6 +26,7 @@
   but always ignored and cannot be switched on. The config file is unchanged: `ignoredDamageTypes` still
   takes damage type ids and `#tags`, and the screen keeps entries it has no switch for (tags such as
   `#damageplayerswap:ignored` or `#minecraft:is_fire`, other mods' damage types) as they are.
+  The section warns when the list holds tags that may also cover the switches.
 - On Minecraft 26.2 and 26.3 the screen is not opened with a Cloth Config made for 26.1 (it would crash
   the game when the screen closes); the chat says why. Cloth Config and Mod Menu need builds for your
   Minecraft version.

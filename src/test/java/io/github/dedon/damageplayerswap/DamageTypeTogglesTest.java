@@ -126,4 +126,12 @@ class DamageTypeTogglesTest {
 		assertEquals(List.of("minecraft:fall"), DamageTypeToggles.apply(List.of("fall"), Map.of()));
 		assertEquals(List.of(), DamageTypeToggles.apply(null, Map.of()));
 	}
+
+	@Test
+	void coveringTagsAreTheTagsOtherThanTheModsOwn() {
+		assertEquals(List.of(), DamageTypeToggles.coveringTags(SwapConfig.DEFAULT_IGNORED_DAMAGE_TYPES));
+		assertEquals(List.of("#minecraft:is_fire"), DamageTypeToggles.coveringTags(
+				List.of("#damageplayerswap:ignored", "#MINECRAFT:is_fire", "fall", "other:thing")));
+		assertEquals(List.of(), DamageTypeToggles.coveringTags(null));
+	}
 }

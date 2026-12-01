@@ -77,6 +77,26 @@ public class DamagePlayerSwapClient implements ClientModInitializer {
 			return;
 		}
 		// A key press only gets here with no screen open, so closing the settings returns to the game.
-		ScreenOpener.open(client, ClothConfigScreen.create(null));
+		Screen screen = createScreen(null);
+		if (screen != null) {
+			ScreenOpener.open(client, screen);
+		}
+	}
+
+	/**
+	 * The settings screen, or null if the installed Cloth Config lacks the API this was built against (a
+	 * {@link LinkageError} such as {@code NoSuchMethodError}); the chat says so.
+	 */
+	static Screen createScreen(Screen parent) {
+		try {
+			return ClothConfigScreen.create(parent);
+		} catch (LinkageError e) {
+			System.err.println("[damageplayerswap] The installed Cloth Config does not fit the settings screen: " + e);
+			Minecraft client = Minecraft.getInstance();
+			if (client.player != null) {
+				client.player.sendSystemMessage(Component.translatable(ConfigScreenTexts.CLOTH_MISMATCH));
+			}
+			return null;
+		}
 	}
 }

@@ -66,8 +66,10 @@ final class ClothConfigScreen {
 			entries.put(setting, built);
 			category.addEntry(built);
 		}
-		List<String> ignoredAtOpen = current.ignoredDamageTypes();
-		builder.setSavingRunnable(() -> save(toConfig(entries, ignoredAtOpen, damageTypes)));
+		// The list is re-read when saving, not taken from the screen's opening: a /dps reload or a hand edit in
+		// between would otherwise be overwritten for the entries no switch stands for.
+		builder.setSavingRunnable(() -> save(toConfig(entries, ConfigAccess.current().ignoredDamageTypes(),
+				damageTypes)));
 		return builder.build();
 	}
 
@@ -136,15 +138,20 @@ final class ClothConfigScreen {
 			section.add(entry.startTextDescription(Component.translatable(ConfigScreenTexts.OTHER_ENTRIES,
 					String.join(", ", others)).withStyle(ChatFormatting.GRAY)).build());
 		}
+		List<String> tags = DamageTypeToggles.coveringTags(ignored);
+		if (!tags.isEmpty()) {
+			section.add(entry.startTextDescription(Component.translatable(ConfigScreenTexts.TAGS_WARNING,
+					String.join(", ", tags)).withStyle(ChatFormatting.YELLOW)).build());
+		}
 		return section.build();
 	}
 
 	/** The values on the screen right now (Cloth only runs the saving runnable when every entry is valid). */
-	private static SwapConfig toConfig(Map<String, AbstractConfigListEntry<?>> e, List<String> ignoredAtOpen,
+	private static SwapConfig toConfig(Map<String, AbstractConfigListEntry<?>> e, List<String> ignoredNow,
 			Map<String, BooleanListEntry> damageTypes) {
 		Map<String, Boolean> swaps = new LinkedHashMap<>();
 		damageTypes.forEach((id, toggle) -> swaps.put(id, toggle.getValue()));
-		return new SwapConfig(bool(e, "enabled"), DamageTypeToggles.apply(ignoredAtOpen, swaps),
+		return new SwapConfig(bool(e, "enabled"), DamageTypeToggles.apply(ignoredNow, swaps),
 				integer(e, "cooldownTicks"),
 				bool(e, "sameDimensionOnly"), bool(e, "mobFallback"), integer(e, "mobSearchRadius"),
 				bool(e, "safeMobSpotCheck"), bool(e, "keepFacing"), bool(e, "chatMessages"),
