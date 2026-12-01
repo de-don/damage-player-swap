@@ -7,6 +7,7 @@
 	"authors": [
 		"denis"
 	],
+	"icon": "assets/damageplayerswap/icon.png",
 	"contact": {
 		"homepage": "https://github.com/de-don/damage-player-swap",
 		"sources": "https://github.com/de-don/damage-player-swap",
